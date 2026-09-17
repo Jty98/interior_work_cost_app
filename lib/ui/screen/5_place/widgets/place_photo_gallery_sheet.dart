@@ -12,6 +12,7 @@ import 'package:w0001/ui/screen/5_place/widgets/place_document_opener.dart';
 import 'package:w0001/ui/screen/5_place/widgets/place_photo_group_meta_dialog.dart';
 import 'package:w0001/ui/screen/5_place/widgets/place_photo_memo_image_sheet.dart';
 import 'package:w0001/util/place_photo/share_place_photo_originals.dart';
+import 'package:w0001/util/place_photo/place_document_url_debug.dart';
 import 'package:w0001/ui/widget/place_network_image.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:w0001/util/responsive_layout.dart';
@@ -332,6 +333,12 @@ class _PlacePhotoGallerySheetState
                                     widget.photoType) ==
                                 true &&
                             isPlacePhotoDocumentEntry(e)) {
+                          placeDocUrlDebugView(
+                            action: 'tap-gallery-document',
+                            entry: e,
+                            photoType: widget.photoType,
+                            pgid: group.pgid,
+                          );
                           Navigator.of(sheetCtx).pop();
                           WidgetsBinding.instance.addPostFrameCallback((_) {
                             final host = rootNavigatorKey.currentContext;
@@ -340,6 +347,12 @@ class _PlacePhotoGallerySheetState
                             }
                           });
                         } else {
+                          placeDocUrlDebugView(
+                            action: 'tap-gallery-image',
+                            entry: e,
+                            photoType: widget.photoType,
+                            pgid: group.pgid,
+                          );
                           _openFullscreenViewer(
                             context: sheetCtx,
                             pid: widget.pid,
@@ -539,6 +552,13 @@ class _FullscreenPhotoViewerSheetState
     super.initState();
     _index = widget.initialIndex.clamp(0, widget.entries.length - 1);
     _controller = PageController(initialPage: _index);
+    if (widget.entries.isNotEmpty) {
+      placeDocUrlDebugView(
+        action: 'fullscreen-image',
+        entry: widget.entries[_index],
+        photoType: widget.photoType,
+      );
+    }
   }
 
   @override
@@ -662,7 +682,16 @@ class _FullscreenPhotoViewerSheetState
             child: PageView.builder(
               controller: _controller,
               itemCount: currentEntries.length,
-              onPageChanged: (i) => setState(() => _index = i),
+              onPageChanged: (i) {
+                setState(() => _index = i);
+                if (i >= 0 && i < currentEntries.length) {
+                  placeDocUrlDebugView(
+                    action: 'fullscreen-page',
+                    entry: currentEntries[i],
+                    photoType: widget.photoType,
+                  );
+                }
+              },
               itemBuilder: (context, i) {
                 final e = currentEntries[i];
                 final pageDocTools =
@@ -778,6 +807,10 @@ class _DocTapToOpenFullscreen extends StatelessWidget {
       color: Colors.black,
       child: InkWell(
         onTap: () {
+          placeDocUrlDebugView(
+            action: 'tap-fullscreen-document',
+            entry: entry,
+          );
           final host = rootNavigatorKey.currentContext;
           if (host == null) return;
           Navigator.of(context).pop();

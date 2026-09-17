@@ -251,7 +251,7 @@ class _ProfileSuperAdminMembersPanelState
     };
 
     final nonMembers = humans
-        .where((h) => h.hdelete == 0 && h.uid.trim().isEmpty)
+        .where((h) => !h.hdelete && h.uid.trim().isEmpty)
         .toList()
       ..sort((a, b) => a.hname.compareTo(b.hname));
 

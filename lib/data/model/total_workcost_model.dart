@@ -1,3 +1,4 @@
+import 'package:w0001/data/model/remote/super_admin_json.dart';
 import 'package:w0001/domain/same_day_work_cost.dart';
 
 class TotalWorkCostModel {
@@ -10,7 +11,7 @@ class TotalWorkCostModel {
   final String date;
   final int wid;
   final int pcomplete;
-  final int wcomplete;
+  final bool wcomplete;
   final int price;
   final String? wcompletedAt;
 
@@ -62,8 +63,8 @@ class TotalWorkCostModel {
         wpid = res['wpid'] ?? 0,
         wid = res['wid'],
         pcomplete = res['pcomplete'],
-        wcomplete = res['wcomplete'],
-        date = res['날짜'],
+        wcomplete = saBool(res['wcomplete']) ?? false,
+        date = saDateYmdOrEmpty(res['날짜']),
         price = res['금액'],
         wcompletedAt = res['wcompleted_at'],
         workrole = (res['workrole'] ?? res['wrole'] ?? '').toString(),
@@ -85,7 +86,7 @@ class TotalWorkCostModel {
     String? date,
     int? wid,
     int? pcomplete,
-    int? wcomplete,
+    bool? wcomplete,
     int? price,
     String? wcompletedAt,
     String? workrole,

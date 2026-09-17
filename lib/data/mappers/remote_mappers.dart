@@ -4,6 +4,7 @@ import 'package:w0001/data/model/place_model.dart';
 import 'package:w0001/data/model/remote/super_admin_dtos.dart';
 import 'package:w0001/data/model/revenue_model.dart';
 import 'package:w0001/data/model/schedule_memo_model.dart';
+import 'package:w0001/util/funtions.dart' show jsonDateOrNull;
 
 PlaceModel placeReadToModel(PlaceRead p) {
   return PlaceModel(
@@ -64,13 +65,13 @@ Map<String, dynamic> placeModelToCreateBody(
     PlaceModel p, String pcontractdate) {
   return <String, dynamic>{
     'pname': p.pname,
-    'pstart': p.pstart,
-    'pend': p.pend,
+    'pstart': jsonDateOrNull(p.pstart),
+    'pend': jsonDateOrNull(p.pend),
     'paddress': p.paddress,
     'pcomplete': p.pcomplete,
     'prevenue': p.prevenue,
     'pcontracttotal': p.pcontractTotal,
-    'pcontractdate': pcontractdate,
+    'pcontractdate': jsonDateOrNull(pcontractdate),
   };
 }
 

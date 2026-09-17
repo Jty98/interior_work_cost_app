@@ -19,6 +19,19 @@ List<WorkerAnnouncementBlock> resolveAssignmentInstructionBlocks({
   return const [];
 }
 
+/// 개별 작업지시 레이어를 고른다. `individual_*`가 없으면 행의 `instruction_blocks`를 쓴다.
+List<WorkerAnnouncementBlock> resolvePersonalInstructionBlocks({
+  List<WorkerAnnouncementBlock> individual = const [],
+  List<WorkerAnnouncementBlock> instructionBlocks = const [],
+  String memoFallback = '',
+}) {
+  if (individual.isNotEmpty) return individual;
+  return resolveAssignmentInstructionBlocks(
+    instructionBlocks: instructionBlocks,
+    memoFallback: memoFallback,
+  );
+}
+
 /// 같은 날 투입 동료 목록에서 본인(인력 hid·표시 이름) 제외.
 List<CoworkerOnSite> excludeSelfFromCoworkers(
   List<CoworkerOnSite> peers, {

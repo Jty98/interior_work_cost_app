@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill_extensions/flutter_quill_extensions.dart';
 import 'package:skeletonizer/skeletonizer.dart';
+import 'package:w0001/ui/screen/announcements/work_instruction_process_section_embed.dart';
 import 'package:w0001/ui/screen/announcements/worker_announcement_quill_codec.dart';
 import 'package:w0001/ui/widget/network_image_viewer_sheet.dart';
 import 'package:w0001/util/responsive_layout.dart';
@@ -93,6 +94,7 @@ List<EmbedBuilder> announcementQuillEmbedBuilders({
 }) =>
     <EmbedBuilder>[
       const AnnouncementImageStripEmbedBuilder(),
+      const WorkInstructionProcessSectionEmbedBuilder(),
       ...FlutterQuillEmbeds.editorBuilders(
         imageEmbedConfig: imageEmbedConfig,
         videoEmbedConfig: videoEmbedConfig,

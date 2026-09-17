@@ -1,3 +1,6 @@
+import 'dart:async' show unawaited;
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:w0001/ui/widget/hammer_loading_indicator.dart';
 import 'package:flutter_quill/flutter_quill.dart';
@@ -19,6 +22,27 @@ bool workInstructionBlocksLookEmpty(List<WorkerAnnouncementBlock> blocks) {
   } catch (_) {
     return false;
   }
+}
+
+Future<bool> confirmDiscardWorkInstructionEdits(BuildContext context) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('저장하지 않고 나갈까요?'),
+      content: const Text('작성 중인 작업 내용이 저장되지 않습니다.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('계속 수정'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('나가기'),
+        ),
+      ],
+    ),
+  );
+  return result == true;
 }
 
 /// 인력 투입 바텀시트 위에 또 바텀시트를 열면 키보드 inset 이 꼬이므로 전체 화면으로 연다.
@@ -71,6 +95,9 @@ class _PlaceWorkInstructionEditorPageState
   final _quillScroll = ScrollController();
   final _picker = WorkerAnnouncementRichQuill.picker();
   var _uploading = false;
+  var _editing = false;
+  var _dirty = false;
+  var _baseline = '';
   late final QuillSimpleToolbarConfig _toolbarConfig;
 
   @override
@@ -85,9 +112,42 @@ class _PlaceWorkInstructionEditorPageState
         widget.initialBlocks,
       ),
     );
+    final empty =
+        WorkerAnnouncementQuillCodec.deltaLooksEmpty(_quillCtrl.document);
+    _baseline = jsonEncode(_quillCtrl.document.toDelta().toJson());
+    _editing = empty;
+    _quillCtrl.readOnly = !_editing;
+    _quillCtrl.addListener(_onDocChanged);
 
     // 포커스 시 커서 위치로 스크롤 (키보드에 가려지지 않도록)
     _editorFocus.addListener(_onFocusChanged);
+  }
+
+  void _onDocChanged() {
+    if (!mounted) return;
+    final dirty =
+        jsonEncode(_quillCtrl.document.toDelta().toJson()) != _baseline;
+    if (dirty != _dirty) setState(() => _dirty = dirty);
+  }
+
+  void _startEdit() {
+    if (_editing) return;
+    setState(() {
+      _editing = true;
+      _quillCtrl.readOnly = false;
+    });
+    _editorFocus.requestFocus();
+  }
+
+  bool get _canApply => _editing && _dirty && !_uploading;
+
+  Future<void> _tryClose() async {
+    if (_uploading) return;
+    if (_editing && _dirty) {
+      final leave = await confirmDiscardWorkInstructionEdits(context);
+      if (leave != true || !mounted) return;
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   void _onFocusChanged() {
@@ -126,7 +186,7 @@ class _PlaceWorkInstructionEditorPageState
   Future<String?> _onGalleryPickImages(BuildContext context) async {
     // ✅ 갤러리에서 이미지 선택 시 바로 업로드하지 않고 로컬 경로만 저장
     // 저장할 때 (_save 메서드) 한 번에 업로드됨
-    if (_uploading || !mounted) return null;
+    if (_uploading || !_editing || !mounted) return null;
 
     try {
       final imgs = await _picker.pickMultiImage(imageQuality: 88);
@@ -165,6 +225,7 @@ class _PlaceWorkInstructionEditorPageState
   @override
   void dispose() {
     _editorFocus.removeListener(_onFocusChanged);
+    _quillCtrl.removeListener(_onDocChanged);
     _quillCtrl.dispose();
     _editorFocus.dispose();
     _quillScroll.dispose();
@@ -172,7 +233,7 @@ class _PlaceWorkInstructionEditorPageState
   }
 
   Future<void> _pickFromPlaceGallery(String photoType, String label) async {
-    if (_uploading || !mounted) return;
+    if (_uploading || !_editing || !mounted) return;
     setState(() => _uploading = true);
     try {
       final groups = await ref.read(placeUseCaseProvider).getPlacePhotoGroups(
@@ -219,6 +280,7 @@ class _PlaceWorkInstructionEditorPageState
   }
 
   Future<void> _save() async {
+    if (!_canApply) return;
     if (_uploading) return;
 
     try {
@@ -330,143 +392,160 @@ class _PlaceWorkInstructionEditorPageState
     final kb = MediaQuery.viewInsetsOf(context).bottom;
     final keyboardOpen = kb > 0;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
-    final toolbarH = context.rs(52) + (_uploading ? context.rsi(28) : 0);
+    final toolbarH =
+        _editing ? context.rs(52) + (_uploading ? context.rsi(28) : 0) : 0.0;
     // ✅ SingleChildScrollView로 자연스럽게 스크롤되므로 기본 gap만 유지
     final editorBottomGap = toolbarH + (keyboardOpen ? kb : safeBottom);
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
-    return Scaffold(
-      // 툴바를 viewInsets 기준으로 직접 올리므로 Scaffold 자동 리사이즈는 끈다.
-      resizeToAvoidBottomInset: false,
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.sheetTitle,
-              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            Text(
-              '${widget.placeName} · ${widget.workerLabel}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tt.labelSmall?.copyWith(
-                color: cs.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        unawaited(_tryClose());
+      },
+      child: Scaffold(
+        // 툴바를 viewInsets 기준으로 직접 올리므로 Scaffold 자동 리사이즈는 끈다.
+        resizeToAvoidBottomInset: false,
+        appBar: AppBar(
+          titleSpacing: 0,
+          leading: IconButton(
+            onPressed: _tryClose,
+            icon: const Icon(Icons.close_rounded),
+            tooltip: '닫기',
+          ),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.sheetTitle,
+                style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w800),
               ),
+              Text(
+                '${widget.placeName} · ${widget.workerLabel}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.labelSmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            Padding(
+              padding: EdgeInsets.only(right: context.rsi(8)),
+              child: _editing
+                  ? FilledButton(
+                      onPressed: _canApply ? _save : null,
+                      child: const Text('적용'),
+                    )
+                  : FilledButton.tonalIcon(
+                      onPressed: _startEdit,
+                      icon: Icon(Icons.edit_outlined, size: context.rs(18)),
+                      label: const Text('수정'),
+                    ),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('취소'),
-          ),
-          Padding(
-            padding: EdgeInsets.only(right: context.rsi(8)),
-            child: FilledButton(
-              onPressed: _uploading ? null : _save,
-              child: const Text('적용'),
-            ),
-          ),
-        ],
-      ),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          SingleChildScrollView(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: editorBottomGap),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!keyboardOpen) _placeGalleryChips(context),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: MediaQuery.of(context).size.height -
-                          (keyboardOpen ? kb + toolbarH + 100 : 200),
-                    ),
-                    child: Padding(
-                      padding: ResponsiveLayout.only(
-                        context,
-                        left: 12,
-                        right: 12,
-                        top: keyboardOpen ? 4 : 8,
-                        bottom: 4,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            SingleChildScrollView(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: editorBottomGap),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!keyboardOpen && _editing) _placeGalleryChips(context),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: MediaQuery.of(context).size.height -
+                            (keyboardOpen ? kb + toolbarH + 100 : 200),
                       ),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerLow.withValues(alpha: 0.65),
-                          borderRadius: BorderRadius.circular(context.rs(14)),
-                          border: Border.all(
-                            color: cs.outline.withValues(alpha: 0.38),
-                          ),
+                      child: Padding(
+                        padding: ResponsiveLayout.only(
+                          context,
+                          left: 12,
+                          right: 12,
+                          top: keyboardOpen ? 4 : 8,
+                          bottom: 4,
                         ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(context.rs(14)),
-                          child: Padding(
-                            padding: ResponsiveLayout.all(context, 6),
-                            child: WorkerAnnouncementRichQuillDocumentEditor(
-                              controller: _quillCtrl,
-                              focusNode: _editorFocus,
-                              scrollController: _quillScroll,
-                              decorated: false,
-                              fillParentHeight: false,
-                              placeholder: '오늘 맡은 공정, 주의점, 자재 등을 적어 주세요.',
-                              padding: ResponsiveLayout.only(
-                                context,
-                                left: 10,
-                                top: 10,
-                                right: 10,
-                                bottom: 16,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color:
+                                cs.surfaceContainerLow.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(context.rs(14)),
+                            border: Border.all(
+                              color: cs.outline.withValues(alpha: 0.38),
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(context.rs(14)),
+                            child: Padding(
+                              padding: ResponsiveLayout.all(context, 6),
+                              child: WorkerAnnouncementRichQuillDocumentEditor(
+                                controller: _quillCtrl,
+                                focusNode: _editorFocus,
+                                scrollController: _quillScroll,
+                                decorated: false,
+                                fillParentHeight: false,
+                                placeholder: '오늘 맡은 공정, 주의점, 자재 등을 적어 주세요.',
+                                padding: ResponsiveLayout.only(
+                                  context,
+                                  left: 10,
+                                  top: 10,
+                                  right: 10,
+                                  bottom: 16,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: kb,
-            child: SafeArea(
-              top: false,
-              bottom: !keyboardOpen,
-              child: _keyboardAttachedToolbar(context),
-            ),
-          ),
-          if (_uploading)
-            ColoredBox(
-              color: Colors.black.withValues(alpha: 0.35),
-              child: Center(
-                child: Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(context.rsi(20)),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const HammerLoadingIndicator(size: 28),
-                        SizedBox(height: context.rsi(12)),
-                        Text(
-                          '이미지 처리 중…',
-                          style: tt.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
+            if (_editing)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: kb,
+                child: SafeArea(
+                  top: false,
+                  bottom: !keyboardOpen,
+                  child: _keyboardAttachedToolbar(context),
+                ),
+              ),
+            if (_uploading)
+              ColoredBox(
+                color: Colors.black.withValues(alpha: 0.35),
+                child: Center(
+                  child: Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(context.rsi(20)),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const HammerLoadingIndicator(size: 28),
+                          SizedBox(height: context.rsi(12)),
+                          Text(
+                            '이미지 처리 중…',
+                            style: tt.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

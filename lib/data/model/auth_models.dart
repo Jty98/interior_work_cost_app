@@ -434,3 +434,16 @@ Map<String, dynamic> refreshRequestBody(String refreshToken) =>
     <String, dynamic>{
       'refresh_token': refreshToken,
     };
+
+/// `POST /auth/logout` — refresh를 보내야 해당 기기 자동로그인이 바로 끊긴다.
+Map<String, dynamic> logoutRequestBody({
+  required String refreshToken,
+  String? fcmToken,
+}) {
+  final body = <String, dynamic>{
+    'refresh_token': refreshToken,
+  };
+  final fcm = fcmToken?.trim() ?? '';
+  if (fcm.isNotEmpty) body['fcm_token'] = fcm;
+  return body;
+}

@@ -367,7 +367,7 @@ class AddCostViewModel extends Notifier<AddCostState> {
             _dateStringMatchesKey(w.wdate, dayKey),
       );
       final row = WorkCostModel(
-        wcomplete: 0,
+        wcomplete: false,
         wdate: dateStr,
         hname: h.hname,
         wprice: it.wprice,
@@ -395,7 +395,7 @@ class AddCostViewModel extends Notifier<AddCostState> {
 
   WorkCostModel _pendingWorkCostForHuman(HumanModel w) {
     return WorkCostModel(
-      wcomplete: 0,
+      wcomplete: false,
       wdate: _dateOnly(state.selectDay).toString(),
       hname: w.hname,
       wprice: w.hdailyWage,

@@ -20,11 +20,13 @@ import 'package:w0001/presentation/viewmodel/place_list_view_model.dart';
 import 'package:w0001/presentation/viewmodel/place_process_schedule_notifier.dart';
 import 'package:w0001/presentation/viewmodel/place_workforce_notifier.dart';
 import 'package:w0001/presentation/viewmodel/work_instruction_overview_notifier.dart';
+import 'package:w0001/presentation/viewmodel/work_instruction_place_storage_providers.dart';
 import 'package:w0001/theme/app_section_card.dart';
 import 'package:w0001/ui/widget/app_sliding_segment.dart';
 import 'package:w0001/ui/screen/2_add/add_cost_date_picker_dialog.dart';
 import 'package:w0001/ui/screen/2_work_instruction/work_instruction_assign_sheet.dart';
 import 'package:w0001/ui/screen/2_work_instruction/work_instruction_overview.dart';
+import 'package:w0001/ui/screen/5_place/place_process_schedule_screen.dart';
 import 'package:w0001/ui/screen/5_place/place_workforce_models.dart';
 import 'package:w0001/ui/screen/5_place/place_workforce_schedule.dart';
 import 'package:w0001/ui/screen/5_place/process_schedule/process_schedule_dialogs.dart';
@@ -52,6 +54,7 @@ class _WorkInstructionHubScreenState
   late DateTime _day;
   late final DateTime _pagerAnchor;
   late final PageController _overviewPageCtrl;
+  late PageController _placeDayPageCtrl;
   var _overviewPage = _pageCenter;
   var _syncingPage = false;
 
@@ -65,6 +68,7 @@ class _WorkInstructionHubScreenState
       initialPage: _pageCenter,
       viewportFraction: 0.9,
     );
+    _placeDayPageCtrl = PageController(initialPage: _pageCenter);
     workInstructionHubSystemBackHandler = _trySystemBack;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_ensureOverviewRange(_day));
@@ -77,6 +81,7 @@ class _WorkInstructionHubScreenState
       workInstructionHubSystemBackHandler = null;
     }
     _overviewPageCtrl.dispose();
+    _placeDayPageCtrl.dispose();
     super.dispose();
   }
 
@@ -119,6 +124,23 @@ class _WorkInstructionHubScreenState
           if (p.pid != null) p.pid!: p.pname,
       };
 
+  Map<int, ProcessScheduleData> _watchInProgressSchedules() {
+    final out = <int, ProcessScheduleData>{};
+    for (final p in ref.watch(placeListProvider).placeList) {
+      final pid = p.pid;
+      if (pid == null || pid <= 0) continue;
+      if (p.pcomplete != 0) continue;
+      final sch = ref.watch(
+        placeProcessScheduleProvider(
+          (pid: pid, pstart: p.pstart, pend: p.pend),
+        ),
+      );
+      if (!sch.isReady) continue;
+      out[pid] = sch.data;
+    }
+    return out;
+  }
+
   Future<void> _reloadOverview({DateTime? around}) => ref
       .read(workInstructionOverviewProvider.notifier)
       .reload(around: around ?? _day);
@@ -145,17 +167,30 @@ class _WorkInstructionHubScreenState
       _overviewPage = idx;
     });
     unawaited(_ensureOverviewRange(next));
-    if (!_overviewPageCtrl.hasClients) {
-      _syncingPage = false;
-      return;
-    }
-    _overviewPageCtrl
-        .animateToPage(
+    final futures = <Future<void>>[];
+    void enqueue(PageController controller) {
+      if (!controller.hasClients) return;
+      if (controller.page?.round() == idx) return;
+      futures.add(
+        controller.animateToPage(
           idx,
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeOut,
-        )
-        .whenComplete(() => _syncingPage = false);
+        ),
+      );
+    }
+
+    enqueue(_overviewPageCtrl);
+    enqueue(_placeDayPageCtrl);
+    if (futures.isEmpty) {
+      _syncingPage = false;
+      return;
+    }
+    unawaited(
+      Future.wait(futures).whenComplete(() {
+        if (mounted) _syncingPage = false;
+      }),
+    );
   }
 
   void _goToday() => _setDay(_ymd(DateTime.now()));
@@ -163,9 +198,23 @@ class _WorkInstructionHubScreenState
   void _backToLanding() {
     setState(() => _place = null);
     unawaited(_ensureOverviewRange(_day));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_overviewPageCtrl.hasClients) return;
+      final idx = _pageOf(_day);
+      if (_overviewPageCtrl.page?.round() != idx) {
+        _overviewPageCtrl.jumpToPage(idx);
+      }
+    });
   }
 
   void _selectPlace(PlaceInfoModel place) {
+    final idx = _pageOf(_day);
+    if (_placeDayPageCtrl.hasClients) {
+      _placeDayPageCtrl.jumpToPage(idx);
+    } else {
+      _placeDayPageCtrl.dispose();
+      _placeDayPageCtrl = PageController(initialPage: idx);
+    }
     setState(() => _place = place);
   }
 
@@ -176,6 +225,15 @@ class _WorkInstructionHubScreenState
         return;
       }
     }
+  }
+
+  Future<void> _pickOverviewDay() async {
+    final picked = await showWorkInstructionDayPicker(
+      context: context,
+      initialDay: _day,
+    );
+    if (picked == null || !mounted) return;
+    _setDay(picked);
   }
 
   Future<void> _pickDay() async {
@@ -199,12 +257,17 @@ class _WorkInstructionHubScreenState
     final place = _place;
     if (arg == null || place == null) return;
     final sch = ref.read(placeProcessScheduleProvider(arg));
-    if (!sch.isReady || sch.data.dayCount < 1) return;
-    final dates = ProcessScheduleEditor.columnDates(sch.data);
+    if (!sch.isReady) return;
+    final dates = sch.data.dayCount < 1
+        ? const <DateTime>[]
+        : ProcessScheduleEditor.columnDates(sch.data);
     final labels = [for (final d in dates) scheduleDateHeaderLabel(d)];
     final result = await showDialog<AddProcessDialogResult>(
       context: context,
-      builder: (ctx) => AddProcessDialog(dateLabels: labels),
+      builder: (ctx) => AddProcessDialog(
+        dateLabels: labels,
+        onOpenProcessSchedule: () => unawaited(_openProcessSchedule()),
+      ),
     );
     if (result == null || !mounted) return;
     final name = result.name.trim();
@@ -228,29 +291,47 @@ class _WorkInstructionHubScreenState
     }
   }
 
-  Future<void> _openAssign({ProcessScheduleTask? task}) async {
+  Future<void> _openProcessSchedule() async {
+    final place = _place;
+    if (place == null || !mounted) return;
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => PlaceProcessScheduleScreen(placeInfo: place),
+      ),
+    );
+  }
+
+  List<HumanModel> _humansAssignedOn(DateTime day, {String? workrole}) {
+    final pid = _place?.pid;
+    if (pid == null) return const [];
+    final wf = ref.read(placeWorkforceProvider(pid));
+    final iso = formatDateTimeToIsoDate(day);
+    final role = workrole?.trim() ?? '';
+    final hids = {
+      for (final r in wf.rows)
+        if ((r.workdate.length >= 10
+                ? r.workdate.substring(0, 10)
+                : r.workdate) ==
+            iso)
+          if (role.isEmpty || r.workrole.trim() == role) r.hid,
+    };
+    return [
+      for (final h in wf.humans)
+        if (h.hid != null && hids.contains(h.hid)) h,
+    ];
+  }
+
+  Future<void> _openAssign({ProcessScheduleTask? task, DateTime? day}) async {
     final place = _place;
     if (place == null) return;
-    var date = _day;
-    if (task != null &&
-        !task.scheduledDayIndices.contains(
-          PlaceWorkforceSchedule.dayIndex(
-                date,
-                ref.read(placeProcessScheduleProvider(_scheduleArg!)).data,
-              ) ??
-              -1,
-        )) {
-      final sch = ref.read(placeProcessScheduleProvider(_scheduleArg!)).data;
-      if (task.scheduledDayIndices.isNotEmpty) {
-        date =
-            sch.gridStart.add(Duration(days: task.scheduledDayIndices.first));
-      }
-    }
+    final date = _ymd(day ?? _day);
     final result = await showWorkInstructionAssignSheet(
       context: context,
       place: place,
       workDate: date,
       task: task,
+      initialWorkers: _humansAssignedOn(date),
     );
     if (!mounted) return;
     unawaited(_reloadOverview());
@@ -262,36 +343,78 @@ class _WorkInstructionHubScreenState
     }
   }
 
-  Future<void> _openSiteInstruction({ProcessScheduleTask? task}) async {
+  Future<void> _openSiteInstruction({
+    required ProcessScheduleTask task,
+    DateTime? day,
+  }) async {
     final place = _place;
     if (place == null) return;
+    final date = _ymd(day ?? _day);
     final pid = place.pid;
-    final wf = pid == null ? null : ref.read(placeWorkforceProvider(pid));
-    final iso = formatDateTimeToIsoDate(_day);
-    final assigned = <HumanModel>[];
-    if (wf != null) {
-      final role = task?.name.trim() ?? '';
-      final hids = {
-        for (final r in wf.rows)
-          if ((r.workdate.length >= 10
-                  ? r.workdate.substring(0, 10)
-                  : r.workdate) ==
-              iso)
-            if (role.isEmpty || r.workrole.trim() == role) r.hid,
-      };
-      for (final h in wf.humans) {
-        if (h.hid != null && hids.contains(h.hid)) assigned.add(h);
-      }
-    }
+    final persistDates = _processPersistDates(task, fallback: date);
     await showWorkInstructionAssignSheet(
       context: context,
       place: place,
-      workDate: _day,
+      workDate: date,
       task: task,
       startAtInstruction: true,
-      initialWorkers: assigned,
+      initialWorkers: _humansAssignedOn(date, workrole: task.name),
+      allWorkRows:
+          pid == null ? const [] : (ref.read(placeWorkforceProvider(pid)).rows),
+      persistDates: persistDates,
     );
+    if (pid != null) {
+      ref.invalidate(placeProcessWorkInstructionRolesProvider(pid));
+    }
     if (mounted) unawaited(_reloadOverview());
+  }
+
+  Future<void> _openOverallInstruction() async {
+    final place = _place;
+    if (place == null) return;
+    final pid = place.pid;
+    final arg = _scheduleArg;
+    final sch =
+        arg == null ? null : ref.read(placeProcessScheduleProvider(arg));
+    final wf = pid == null ? null : ref.read(placeWorkforceProvider(pid));
+    final tasks = <ProcessScheduleTask>[
+      if (sch != null)
+        for (final t in sch.data.tasks)
+          if (t.name.trim().isNotEmpty &&
+              t.name.trim() != ProcessScheduleEditor.placeholderProcessTaskName)
+            t,
+    ];
+    await showWorkInstructionComposePage(
+      context: context,
+      place: place,
+      startDate: _day,
+      endDate: _day,
+      instructionOnly: true,
+      scopeSite: true,
+      overallInstruction: true,
+      processTasks: tasks,
+      sitePeople: wf?.humans ?? const [],
+      allWorkRows: wf?.rows ?? const [],
+    );
+    if (pid != null) {
+      ref.invalidate(placeOverallWorkInstructionHasContentProvider(pid));
+    }
+  }
+
+  List<DateTime> _processPersistDates(
+    ProcessScheduleTask task, {
+    required DateTime fallback,
+  }) {
+    final arg = _scheduleArg;
+    if (arg == null || task.scheduledDayIndices.isEmpty) {
+      return [fallback];
+    }
+    final data = ref.read(placeProcessScheduleProvider(arg)).data;
+    final out = <DateTime>[
+      for (final i in task.scheduledDayIndices)
+        ProcessScheduleEditor.dayAtGridIndex(data, i),
+    ];
+    return out.isEmpty ? [fallback] : out;
   }
 
   Future<void> _offerRepeatTomorrow(WorkInstructionAssignResult result) async {
@@ -384,11 +507,26 @@ class _WorkInstructionHubScreenState
     final overviewState = ref.watch(workInstructionOverviewProvider);
     final overviewRows = overviewState.rows;
     ref.watch(placeListProvider);
+    final schedulesByPid = place == null
+        ? _watchInProgressSchedules()
+        : const <int, ProcessScheduleData>{};
+    final pid = place?.pid;
+    final overallHasContent = pid == null
+        ? false
+        : (ref
+                .watch(placeOverallWorkInstructionHasContentProvider(pid))
+                .value ??
+            false);
+    final localProcessRoles = pid == null
+        ? const <String>{}
+        : (ref.watch(placeProcessWorkInstructionRolesProvider(pid)).value ??
+            const <String>{});
     final names = _placeNames;
     final focused = buildWorkInstructionDayOverview(
       day: _day,
       rows: overviewRows,
       placeNameByPid: names,
+      schedulesByPid: schedulesByPid,
     );
 
     return BackButtonListener(
@@ -441,6 +579,7 @@ class _WorkInstructionHubScreenState
                                   day: day,
                                   rows: overviewRows,
                                   placeNameByPid: names,
+                                  schedulesByPid: schedulesByPid,
                                 ),
                                 pageIndex: _overviewPage,
                                 today: today,
@@ -448,6 +587,7 @@ class _WorkInstructionHubScreenState
                                 onPageChanged: _onOverviewPageChanged,
                                 onSelectPlace: _selectPlaceByPid,
                                 onJumpToday: _goToday,
+                                onPickDay: () => unawaited(_pickOverviewDay()),
                                 pageHeight: pagerH,
                               ),
                             ),
@@ -461,50 +601,74 @@ class _WorkInstructionHubScreenState
                     ),
                   ),
                 )
-              : Column(
-                  children: [
-                    _DayHeader(
-                      day: _day,
-                      isToday: _day == today,
-                      onPrev: () =>
-                          _setDay(_day.subtract(const Duration(days: 1))),
-                      onNext: () => _setDay(_day.add(const Duration(days: 1))),
-                      onPick: _pickDay,
-                      onToday: _goToday,
-                    ),
-                    Padding(
-                      padding:
-                          EdgeInsets.symmetric(horizontal: context.rsi(16)),
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed: () => unawaited(_openSiteInstruction()),
-                          icon: Icon(Icons.campaign_outlined,
-                              size: context.rs(18)),
-                          label: const Text('현장 작업지시'),
+              : PageView.builder(
+                  controller: _placeDayPageCtrl,
+                  itemCount: _pageCount,
+                  onPageChanged: _onOverviewPageChanged,
+                  itemBuilder: (context, i) {
+                    final day = _dayAt(i);
+                    return Column(
+                      children: [
+                        _DayHeader(
+                          day: day,
+                          isToday: day == today,
+                          onPrev: () =>
+                              _setDay(day.subtract(const Duration(days: 1))),
+                          onNext: () =>
+                              _setDay(day.add(const Duration(days: 1))),
+                          onPick: _pickDay,
+                          onToday: _goToday,
                         ),
-                      ),
-                    ),
-                    Expanded(
-                      child: (sch != null && !sch.isReady) ||
-                              (wf != null && wf.initialLoading)
-                          ? const Center(
-                              child: HammerLoadingIndicator(size: 64))
-                          : _DayBoard(
-                              day: _day,
-                              schedule: sch,
-                              rows: wf?.rows ?? const [],
-                              humanName: (hid) =>
-                                  _humanName(wf?.humans ?? const [], hid),
-                              onAddProcess: _addProcess,
-                              onAssign: (task) =>
-                                  unawaited(_openAssign(task: task)),
-                              onWriteProcessInstruction: (task) => unawaited(
-                                _openSiteInstruction(task: task),
+                        Padding(
+                          padding:
+                              EdgeInsets.symmetric(horizontal: context.rsi(8)),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: () => unawaited(
+                                _openOverallInstruction(),
                               ),
+                              icon: overallHasContent
+                                  ? WorkInstructionWrittenIcon(
+                                      size: context.rs(18),
+                                    )
+                                  : Icon(
+                                      Icons.assignment_outlined,
+                                      size: context.rs(18),
+                                    ),
+                              label: const Text('전체 작업지시'),
                             ),
-                    ),
-                  ],
+                          ),
+                        ),
+                        Expanded(
+                          child: (sch != null && !sch.isReady) ||
+                                  (wf != null && wf.initialLoading)
+                              ? const Center(
+                                  child: HammerLoadingIndicator(size: 64))
+                              : _DayBoard(
+                                  day: day,
+                                  schedule: sch,
+                                  rows: wf?.rows ?? const [],
+                                  humanName: (hid) => _humanName(
+                                    wf?.humans ?? const [],
+                                    hid,
+                                  ),
+                                  onAddProcess: _addProcess,
+                                  onAssign: (task) => unawaited(
+                                    _openAssign(task: task, day: day),
+                                  ),
+                                  onWriteProcessInstruction: (task) =>
+                                      unawaited(
+                                    _openSiteInstruction(task: task, day: day),
+                                  ),
+                                  processRolesWithInstruction: {
+                                    ...localProcessRoles,
+                                  },
+                                ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
         ),
       ),
@@ -801,6 +965,8 @@ class _DayHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         context.rsi(8),
@@ -811,6 +977,7 @@ class _DayHeader extends StatelessWidget {
       child: Row(
         children: [
           IconButton(
+            tooltip: '이전 날',
             onPressed: onPrev,
             icon: const Icon(Icons.chevron_left_rounded),
           ),
@@ -819,19 +986,57 @@ class _DayHeader extends StatelessWidget {
               onTap: onPick,
               borderRadius: BorderRadius.circular(12),
               child: Padding(
-                padding: EdgeInsets.symmetric(vertical: context.rsi(8)),
-                child: Text(
-                  formatDateTimeWeekDayToString(day),
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
+                padding: EdgeInsets.symmetric(vertical: context.rsi(6)),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        formatDateTimeWeekDayToString(day),
+                        maxLines: 1,
+                        textAlign: TextAlign.center,
+                        style: tt.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
+                    ),
+                    if (isToday) ...[
+                      SizedBox(height: context.rsi(4)),
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: context.rsi(8),
+                          vertical: context.rsi(2),
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.primaryContainer,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '오늘',
+                          style: tt.labelSmall?.copyWith(
+                            color: cs.onPrimaryContainer,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
           ),
-          if (!isToday) TextButton(onPressed: onToday, child: const Text('오늘')),
+          if (!isToday)
+            IconButton(
+              tooltip: '오늘로 이동',
+              onPressed: onToday,
+              icon: Icon(
+                Icons.today_rounded,
+                color: cs.primary,
+              ),
+            ),
           IconButton(
+            tooltip: '다음 날',
             onPressed: onNext,
             icon: const Icon(Icons.chevron_right_rounded),
           ),
@@ -850,6 +1055,7 @@ class _DayBoard extends StatelessWidget {
     required this.onAddProcess,
     required this.onAssign,
     required this.onWriteProcessInstruction,
+    this.processRolesWithInstruction = const {},
   });
 
   final DateTime day;
@@ -859,6 +1065,7 @@ class _DayBoard extends StatelessWidget {
   final VoidCallback onAddProcess;
   final void Function(ProcessScheduleTask? task) onAssign;
   final void Function(ProcessScheduleTask task) onWriteProcessInstruction;
+  final Set<String> processRolesWithInstruction;
 
   String _iso(DateTime d) => formatDateTimeToIsoDate(d);
 
@@ -869,14 +1076,8 @@ class _DayBoard extends StatelessWidget {
     final data = schedule?.data;
     final dayIdx =
         data == null ? null : PlaceWorkforceSchedule.dayIndex(day, data);
-    final todayTasks = (data == null || dayIdx == null)
-        ? <(int, ProcessScheduleTask)>[]
-        : PlaceWorkforceSchedule.tasksOnDay(data, dayIdx);
-    final todayIds = {for (final t in todayTasks) t.$1};
-    final otherTasks = <(int, ProcessScheduleTask)>[
-      if (data != null)
-        for (var i = 0; i < data.tasks.length; i++)
-          if (!todayIds.contains(i)) (i, data.tasks[i]),
+    final allTasks = <ProcessScheduleTask>[
+      if (data != null) ...data.tasks,
     ];
     final iso = _iso(day);
     final dayRows = rows
@@ -888,26 +1089,13 @@ class _DayBoard extends StatelessWidget {
               iso,
         )
         .toList();
-    final taskNames = {
-      for (final t in [...todayTasks, ...otherTasks]) t.$2.name.trim(),
-    };
+    final taskNames = {for (final t in allTasks) t.name.trim()};
     final other =
         dayRows.where((r) => !taskNames.contains(r.workrole.trim())).toList();
 
-    List<Widget> processCards(List<(int, ProcessScheduleTask)> items) {
-      return [
-        for (final item in items)
-          _ProcessDayCard(
-            task: item.$2,
-            gridStart: data!.gridStart,
-            people: dayRows
-                .where((r) => r.workrole.trim() == item.$2.name.trim())
-                .toList(),
-            humanName: humanName,
-            onAssign: () => onAssign(item.$2),
-            onWriteInstruction: () => onWriteProcessInstruction(item.$2),
-          ),
-      ];
+    bool processHasInstruction(String role) {
+      if (processRolesWithInstruction.contains(role)) return true;
+      return workInstructionProcessHasContent(rows, workrole: role);
     }
 
     return ListView(
@@ -921,7 +1109,7 @@ class _DayBoard extends StatelessWidget {
         Row(
           children: [
             Text(
-              '이 날 공정',
+              '공정',
               style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w800),
             ),
             const Spacer(),
@@ -932,38 +1120,60 @@ class _DayBoard extends StatelessWidget {
             ),
           ],
         ),
-        if (todayTasks.isEmpty)
+        if (allTasks.isEmpty)
           Padding(
             padding: EdgeInsets.symmetric(vertical: context.rsi(16)),
             child: Text(
-              '이 날짜에 공정이 없습니다',
+              '등록된 공정이 없습니다',
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           )
         else
-          ...processCards(todayTasks),
-        if (otherTasks.isNotEmpty) ...[
-          SizedBox(height: context.rsi(8)),
-          Text(
-            '다른 날 공정',
-            style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+          AppInsetCard(
+            child: Column(
+              children: [
+                for (var i = 0; i < allTasks.length; i++) ...[
+                  if (i > 0) const AppInsetDivider(),
+                  _ProcessDayRow(
+                    task: allTasks[i],
+                    gridStart: data!.gridStart,
+                    activeOnDay: dayIdx != null &&
+                        allTasks[i].scheduledDayIndices.contains(dayIdx),
+                    people: dayRows
+                        .where(
+                            (r) => r.workrole.trim() == allTasks[i].name.trim())
+                        .toList(),
+                    hasInstruction:
+                        processHasInstruction(allTasks[i].name.trim()),
+                    humanName: humanName,
+                    onAssign: () => onAssign(allTasks[i]),
+                    onWriteInstruction: () =>
+                        onWriteProcessInstruction(allTasks[i]),
+                  ),
+                ],
+              ],
+            ),
           ),
-          SizedBox(height: context.rsi(8)),
-          ...processCards(otherTasks),
-        ],
         if (other.isNotEmpty) ...[
-          SizedBox(height: context.rsi(8)),
+          SizedBox(height: context.rsi(16)),
           Text(
             '공정 외',
             style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w800),
           ),
           SizedBox(height: context.rsi(8)),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final r in other) Chip(label: Text(humanName(r.hid))),
-            ],
+          AppInsetCard(
+            padding: EdgeInsets.all(context.rsi(12)),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final r in other)
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(humanName(r.hid)),
+                  ),
+              ],
+            ),
           ),
         ],
         SizedBox(height: context.rsi(12)),
@@ -977,11 +1187,13 @@ class _DayBoard extends StatelessWidget {
   }
 }
 
-class _ProcessDayCard extends StatelessWidget {
-  const _ProcessDayCard({
+class _ProcessDayRow extends StatelessWidget {
+  const _ProcessDayRow({
     required this.task,
     required this.gridStart,
+    required this.activeOnDay,
     required this.people,
+    required this.hasInstruction,
     required this.humanName,
     required this.onAssign,
     required this.onWriteInstruction,
@@ -989,103 +1201,184 @@ class _ProcessDayCard extends StatelessWidget {
 
   final ProcessScheduleTask task;
   final DateTime gridStart;
+  final bool activeOnDay;
   final List<PlaceWorkDayRead> people;
+  final bool hasInstruction;
   final String Function(int hid) humanName;
   final VoidCallback onAssign;
   final VoidCallback onWriteInstruction;
+
+  String get _period {
+    if (task.scheduledDayIndices.isEmpty) return '';
+    final idx = [...task.scheduledDayIndices]..sort();
+    final start = gridStart.add(Duration(days: idx.first));
+    final end = gridStart.add(Duration(days: idx.last));
+    return start == end
+        ? formatMonthDayWeek(start)
+        : '${start.month}월 ${start.day}일 ~ ${end.month}월 ${end.day}일';
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final color = Color(ProcessSchedulePalette.argbAt(task.paletteIndex));
-    String period = '';
-    if (task.scheduledDayIndices.isNotEmpty) {
-      final idx = [...task.scheduledDayIndices]..sort();
-      final start = gridStart.add(Duration(days: idx.first));
-      final end = gridStart.add(Duration(days: idx.last));
-      period = start == end
-          ? formatMonthDayWeek(start)
-          : '${start.month}월 ${start.day}일 ~ ${end.month}월 ${end.day}일';
-    }
-    return Padding(
-      padding: EdgeInsets.only(bottom: context.rsi(10)),
-      child: DecoratedBox(
-        decoration: AppSectionCardStyles.cardDecoration(context),
-        child: Padding(
-          padding: EdgeInsets.all(context.rsi(14)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 4,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: color,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                  SizedBox(width: context.rsi(10)),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+    final period = _period;
+    final names = [
+      for (final r in people) humanName(r.hid),
+    ].join(' · ');
+    final titleColor = activeOnDay ? cs.onSurface : cs.onSurfaceVariant;
+    final subColor =
+        cs.onSurfaceVariant.withValues(alpha: activeOnDay ? 1 : 0.78);
+
+    return ColoredBox(
+      color: activeOnDay ? color.withValues(alpha: 0.10) : Colors.transparent,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: activeOnDay ? context.rs(4) : context.rs(3),
+              color: activeOnDay ? color : color.withValues(alpha: 0.32),
+            ),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  context.rsi(12),
+                  context.rsi(activeOnDay ? 12 : 10),
+                  context.rsi(12),
+                  context.rsi(activeOnDay ? 12 : 10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Text(
-                          task.name,
-                          style: tt.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        if (period.isNotEmpty)
-                          Text(
-                            period,
-                            style: tt.labelSmall?.copyWith(
-                              color: cs.onSurfaceVariant,
+                        Expanded(
+                          child: Text(
+                            task.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tt.titleSmall?.copyWith(
+                              fontWeight: activeOnDay
+                                  ? FontWeight.w800
+                                  : FontWeight.w700,
+                              letterSpacing: -0.2,
+                              color: titleColor,
                             ),
                           ),
+                        ),
+                        if (activeOnDay) ...[
+                          SizedBox(width: context.rsi(8)),
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: context.rsi(8),
+                              vertical: context.rsi(3),
+                            ),
+                            decoration: BoxDecoration(
+                              color: cs.primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '오늘',
+                              style: tt.labelSmall?.copyWith(
+                                color: cs.primary,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
-                  ),
-                ],
-              ),
-              SizedBox(height: context.rsi(10)),
-              if (people.isEmpty)
-                Text(
-                  '투입 없음',
-                  style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
-                )
-              else
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final r in people)
-                      Chip(
-                        visualDensity: VisualDensity.compact,
-                        label: Text(humanName(r.hid)),
+                    if (period.isNotEmpty) ...[
+                      SizedBox(height: context.rsi(2)),
+                      Text(
+                        period,
+                        style: tt.labelSmall?.copyWith(
+                          color: subColor,
+                          fontWeight:
+                              activeOnDay ? FontWeight.w600 : FontWeight.w500,
+                        ),
                       ),
+                    ],
+                    SizedBox(height: context.rsi(6)),
+                    Text(
+                      people.isEmpty ? '투입 없음' : names,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.labelMedium?.copyWith(
+                        color: people.isEmpty
+                            ? cs.onSurfaceVariant.withValues(alpha: 0.72)
+                            : titleColor,
+                        fontWeight:
+                            people.isEmpty ? FontWeight.w500 : FontWeight.w600,
+                      ),
+                    ),
+                    SizedBox(height: context.rsi(8)),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: context.rsi(8),
+                                ),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: onWriteInstruction,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (hasInstruction) ...[
+                                    WorkInstructionWrittenIcon(
+                                      size: context.rs(16),
+                                    ),
+                                    SizedBox(width: context.rsi(4)),
+                                  ],
+                                  Flexible(
+                                    child: Text(
+                                      workInstructionScopeLabel(
+                                        startDate: gridStart,
+                                        processName: task.name,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: context.rsi(8)),
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: context.rsi(12),
+                              vertical: context.rsi(8),
+                            ),
+                            minimumSize: Size(0, context.rs(34)),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: onAssign,
+                          icon: Icon(
+                            Icons.person_add_alt_1_rounded,
+                            size: context.rs(16),
+                          ),
+                          label: const Text('인력 투입'),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
-              SizedBox(height: context.rsi(8)),
-              Row(
-                children: [
-                  TextButton(
-                    onPressed: people.isEmpty ? null : onWriteInstruction,
-                    child: const Text('공정 지시'),
-                  ),
-                  const Spacer(),
-                  FilledButton.tonalIcon(
-                    onPressed: onAssign,
-                    icon: Icon(Icons.person_add_alt_1_rounded,
-                        size: context.rs(18)),
-                    label: const Text('인력 투입'),
-                  ),
-                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

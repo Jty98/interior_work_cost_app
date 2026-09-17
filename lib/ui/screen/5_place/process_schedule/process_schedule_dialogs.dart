@@ -240,9 +240,16 @@ class _PlacePeriodDropdownDialogState extends State<PlacePeriodDropdownDialog> {
 
 /// 공정 추가 — [TextEditingController]를 이 State에서만 생성·폐기.
 class AddProcessDialog extends StatefulWidget {
-  const AddProcessDialog({super.key, required this.dateLabels});
+  const AddProcessDialog({
+    super.key,
+    required this.dateLabels,
+    this.onOpenProcessSchedule,
+  });
 
   final List<String> dateLabels;
+
+  /// 있으면 다이얼로그에 공정표로 가는 버튼을 보여 준다.
+  final VoidCallback? onOpenProcessSchedule;
 
   @override
   State<AddProcessDialog> createState() => _AddProcessDialogState();
@@ -268,6 +275,24 @@ class _AddProcessDialogState extends State<AddProcessDialog> {
     super.dispose();
   }
 
+  void _openProcessSchedule() {
+    final open = widget.onOpenProcessSchedule;
+    if (open == null) return;
+    Navigator.pop(context);
+    open();
+  }
+
+  Widget _processScheduleButton() {
+    return TextButton.icon(
+      onPressed: _openProcessSchedule,
+      icon: Icon(
+        Icons.calendar_view_month_rounded,
+        size: context.rs(18),
+      ),
+      label: const Text('공정표'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -280,7 +305,11 @@ class _AddProcessDialogState extends State<AddProcessDialog> {
         ),
         title: const Text('공정 추가'),
         content: const Text('표시할 날짜가 없습니다.'),
+        actionsAlignment: widget.onOpenProcessSchedule == null
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.spaceBetween,
         actions: [
+          if (widget.onOpenProcessSchedule != null) _processScheduleButton(),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('확인'),
@@ -393,25 +422,34 @@ class _AddProcessDialogState extends State<AddProcessDialog> {
           ),
         ),
       ),
+      actionsAlignment: widget.onOpenProcessSchedule == null
+          ? MainAxisAlignment.end
+          : MainAxisAlignment.spaceBetween,
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('취소'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final name = _nameCtrl.text.trim();
-            if (name.isEmpty) return;
-            Navigator.pop(
-              context,
-              (
-                name: name,
-                startIdx: _startIdx,
-                endIdx: _endIdx,
-              ),
-            );
-          },
-          child: const Text('추가'),
+        if (widget.onOpenProcessSchedule != null) _processScheduleButton(),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final name = _nameCtrl.text.trim();
+                if (name.isEmpty) return;
+                Navigator.pop(
+                  context,
+                  (
+                    name: name,
+                    startIdx: _startIdx,
+                    endIdx: _endIdx,
+                  ),
+                );
+              },
+              child: const Text('추가'),
+            ),
+          ],
         ),
       ],
     );

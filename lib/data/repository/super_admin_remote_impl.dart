@@ -233,7 +233,7 @@ class SuperAdminRemoteRepositoryImpl implements SuperAdminRemoteRepository {
   Future<WorkCostRead> workCostPatch(int wid, Map<String, dynamic> body) =>
       _api.workCostPatch(wid, body);
   @override
-  Future<void> workCostCompletePatch(int wid, int wcomplete) =>
+  Future<void> workCostCompletePatch(int wid, bool wcomplete) =>
       _api.workCostCompletePatch(wid, wcomplete);
   @override
   Future<void> workCostDelete(int wid) => _api.workCostDelete(wid);

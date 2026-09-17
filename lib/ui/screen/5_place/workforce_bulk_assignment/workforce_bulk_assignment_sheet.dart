@@ -647,7 +647,7 @@ class _BulkWorkforceAssignmentSheetState
               q: query,
               limit: 50,
             );
-        candidates = page.items.where((h) => h.hdelete == 0).toList();
+        candidates = page.items.where((h) => !h.hdelete).toList();
       } else {
         if (_allWorkersCache.isEmpty) {
           _allWorkersCache =
@@ -741,7 +741,7 @@ class _BulkWorkforceAssignmentSheetState
 
       if (mounted) {
         setState(() {
-          _recentWorkers = workers.where((h) => h.hdelete == 0).toList();
+          _recentWorkers = workers.where((h) => !h.hdelete).toList();
           _loadingRecentWorkers = false;
         });
       }

@@ -199,7 +199,7 @@ class WorkCostDetailScreen extends ConsumerWidget {
         getPrice(price: element.wprice, isTaxApply: state.isTaxApply),
         style: tt.titleSmall?.copyWith(
           fontWeight: FontWeight.bold,
-          color: element.wcomplete == 0 ? cs.error : null,
+          color: element.wcomplete ? null : cs.error,
         ),
       ),
     );

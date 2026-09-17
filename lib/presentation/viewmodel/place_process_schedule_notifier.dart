@@ -133,6 +133,33 @@ class PlaceProcessScheduleNotifier extends Notifier<PlaceProcessScheduleState> {
     );
   }
 
+  bool _fetchedScheduleLooksSaved(ProcessScheduleData raw) {
+    if (raw.remoteScheduleId != null) return true;
+    if (raw.scheduleVersion != null) return true;
+    for (final t in raw.tasks) {
+      if (t.scheduledDayIndices.isNotEmpty) return true;
+      if (t.name.trim().isNotEmpty) return true;
+    }
+    return false;
+  }
+
+  /// 저장된 표가 있으면 서버 그리드를 그대로 쓴다.
+  /// (현장 extra의 예전 기간으로 다시 줄이면 기간 수정 후 데이터가 사라진다.)
+  /// 아직 표가 없으면 현장 공사 기간에 맞춰 빈 칸을 만든다.
+  ProcessScheduleData _scheduleFromFetch(
+    ProcessScheduleData raw, {
+    required DateTime placeStart,
+    required int placeDayCount,
+  }) {
+    if (_fetchedScheduleLooksSaved(raw)) return raw;
+    return ProcessScheduleEditor.remapToNewGrid(
+      raw,
+      placeStart,
+      placeDayCount,
+      sortRows: false,
+    );
+  }
+
   @override
   PlaceProcessScheduleState build() {
     final start = gridStartFromPlacePstart(arg.pstart);
@@ -148,8 +175,11 @@ class PlaceProcessScheduleNotifier extends Notifier<PlaceProcessScheduleState> {
           );
           if (!ref.mounted) return;
 
-          /// 서버 그리드와 현장 공사 기간(`arg`)이 어긋나면 날짜 기준으로 현장 기간 열에 맞춤.
-          final aligned = ProcessScheduleEditor.remapToNewGrid(raw, start, dc);
+          final aligned = _scheduleFromFetch(
+            raw,
+            placeStart: start,
+            placeDayCount: dc,
+          );
           final painted = _withPalette(aligned);
           state = PlaceProcessScheduleState(
             data: painted,
@@ -203,7 +233,11 @@ class PlaceProcessScheduleNotifier extends Notifier<PlaceProcessScheduleState> {
       );
       if (!ref.mounted) return;
 
-      final aligned = ProcessScheduleEditor.remapToNewGrid(raw, start, dc);
+      final aligned = _scheduleFromFetch(
+        raw,
+        placeStart: start,
+        placeDayCount: dc,
+      );
       final painted = _withPalette(aligned);
       state = PlaceProcessScheduleState(
         data: painted,
@@ -376,12 +410,15 @@ class PlaceProcessScheduleNotifier extends Notifier<PlaceProcessScheduleState> {
     );
     if (e.isBefore(s)) e = s;
 
+    final startIso = ProcessScheduleDto.formatGridDate(s);
+    final endIso = ProcessScheduleDto.formatGridDate(e);
+
     final model = PlaceModel(
       pid: pid,
       pname: place.pname,
       pcomplete: place.pcomplete,
-      pstart: s.toIso8601String(),
-      pend: e.toIso8601String(),
+      pstart: startIso,
+      pend: endIso,
       paddress: place.paddress,
       prevenue: place.pfirstrevenue,
       pcontractTotal: place.pcontractTotal,
@@ -389,7 +426,8 @@ class PlaceProcessScheduleNotifier extends Notifier<PlaceProcessScheduleState> {
     );
     await ref.read(placeUseCaseProvider).updatePlace(model);
     await ref.read(placeListProvider.notifier).persistContractDeadline(pid, e);
-    applyPlaceWorkPeriod(rangeStart, rangeEndInclusive);
+    applyPlaceWorkPeriod(s, e);
+    await persist(force: true);
   }
 
   static (DateTime, DateTime) _calendarBoundsForPlaceInfo(
@@ -449,9 +487,12 @@ class PlaceProcessScheduleNotifier extends Notifier<PlaceProcessScheduleState> {
   /// 화면 이탈·저장 시 — PUT + 응답 `version` 반영.
   /// [syncPlaceMaster]: 있으면 그리드 시작이 현장보다 이를 때만 `pstart`를 맞춘다.
   /// (`pend` 계약 마감은 공정표 연장으로 바꾸지 않음)
-  Future<void> persist({PlaceInfoModel? syncPlaceMaster}) async {
+  Future<void> persist({
+    PlaceInfoModel? syncPlaceMaster,
+    bool force = false,
+  }) async {
     if (!state.isReady) return;
-    if (!isScheduleDirty) return;
+    if (!force && !isScheduleDirty) return;
     final sorted = ProcessScheduleEditor.sortByEarliestStart(state.data);
     final namedOnly = ProcessScheduleEditor.withoutUnnamedTasks(sorted);
     final cleaned = ProcessScheduleEditor.withoutPlaceholderTasks(namedOnly);

@@ -374,7 +374,7 @@ class _DashboardScheduleMemoEditorSheetState
               scrollPadding: keyboardScrollPadding(context, extra: 80),
               decoration: InputDecoration(
                 labelText: '내용',
-                hintText: '작업 상세 내용, 전달사항 등을 입력하세요.',
+                hintText: '작업 상세 내용, 일정 내용 등을 입력하세요.',
                 labelStyle: labelStyle,
                 hintStyle: hintStyle,
                 border: const OutlineInputBorder(),

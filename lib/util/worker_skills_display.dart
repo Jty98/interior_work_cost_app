@@ -134,7 +134,7 @@ HumanModel mergeHumanForWorkCostDisplay({
       cached?.specialties,
     ),
     hstar: hstar,
-    hdelete: 0,
+    hdelete: false,
   );
 }
 
@@ -203,7 +203,7 @@ HumanRead? findHumanReadForMember(UserRead u, List<HumanRead> humans) {
   } else {
     final uname = u.uname.trim();
     for (final h in humans) {
-      if (h.hdelete != 0) continue;
+      if (h.hdelete) continue;
       if (h.hname.trim() == uname) {
         hid = h.hid;
         break;
@@ -213,7 +213,7 @@ HumanRead? findHumanReadForMember(UserRead u, List<HumanRead> humans) {
       final uidDigits = u.uid.replaceAll(RegExp(r'\D'), '');
       if (uidDigits.length >= 4) {
         for (final h in humans) {
-          if (h.hdelete != 0) continue;
+          if (h.hdelete) continue;
           final nd = h.hnumber.replaceAll(RegExp(r'\D'), '');
           if (nd.isNotEmpty && nd == uidDigits) {
             hid = h.hid;
@@ -225,7 +225,7 @@ HumanRead? findHumanReadForMember(UserRead u, List<HumanRead> humans) {
   }
   if (hid == null) return null;
   for (final h in humans) {
-    if (h.hid == hid && h.hdelete == 0) return h;
+    if (h.hid == hid && !h.hdelete) return h;
   }
   return null;
 }
@@ -265,7 +265,7 @@ HumanModel humanModelForMemberSkills(
     workerRank: u.workerRank,
     hdefaultRole: '',
     hstar: 0,
-    hdelete: 0,
+    hdelete: false,
   );
 }
 

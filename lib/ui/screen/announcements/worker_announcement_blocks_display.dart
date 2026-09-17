@@ -6,6 +6,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill_extensions/flutter_quill_extensions.dart';
 import 'package:w0001/data/model/worker_announcement_models.dart';
 import 'package:w0001/ui/screen/announcements/announcement_image_strip_embed.dart';
+import 'package:w0001/ui/screen/announcements/work_instruction_process_section_embed.dart';
 import 'package:w0001/ui/screen/announcements/worker_announcement_quill_codec.dart';
 import 'package:w0001/ui/screen/announcements/worker_announcement_rich_quill.dart';
 import 'package:w0001/ui/widget/network_image_viewer_sheet.dart';
@@ -30,6 +31,8 @@ class WorkerAnnouncementBlocksDisplay extends StatefulWidget {
 
     /// deprecated — [quillViewportHeight] 사용 권장.
     this.quillViewportMaxHeight,
+    this.processSectionKeys = const {},
+    this.shrinkWrap = false,
   });
 
   final List<WorkerAnnouncementBlock> blocks;
@@ -39,6 +42,8 @@ class WorkerAnnouncementBlocksDisplay extends StatefulWidget {
   final double quillViewportHeightFactor;
   @Deprecated('Use quillViewportHeight')
   final double? quillViewportMaxHeight;
+  final Map<String, GlobalKey> processSectionKeys;
+  final bool shrinkWrap;
 
   @override
   State<WorkerAnnouncementBlocksDisplay> createState() =>
@@ -158,13 +163,15 @@ class _WorkerAnnouncementBlocksDisplayState
             widget.blocks)) {
           final ops =
               WorkerAnnouncementQuillCodec.decodeDeltaOps(widget.blocks);
-          if (ops != null && _deltaHasRichEmbeds(ops)) {
+          if (ops != null && (_deltaHasRichEmbeds(ops) || widget.shrinkWrap)) {
             final manual = _QuillDeltaBlocksColumn.tryBuild(
               context: context,
               ops: ops,
               textStyle: widget.textStyle,
+              processSectionKeys: widget.processSectionKeys,
             );
             if (manual != null) {
+              if (widget.shrinkWrap) return manual;
               return SizedBox(
                 height: viewportH,
                 child: SingleChildScrollView(
@@ -175,7 +182,7 @@ class _WorkerAnnouncementBlocksDisplayState
             }
           }
         }
-        if (_quillRead != null && _quillScroll != null) {
+        if (_quillRead != null && _quillScroll != null && !widget.shrinkWrap) {
           return SizedBox(
             height: viewportH,
             child: QuillEditor(
@@ -187,14 +194,16 @@ class _WorkerAnnouncementBlocksDisplayState
             ),
           );
         }
+        final legacy = _LegacyBlocksColumn(
+          blocks: widget.blocks,
+          textStyle: widget.textStyle,
+        );
+        if (widget.shrinkWrap) return legacy;
         return SizedBox(
           height: viewportH,
           child: SingleChildScrollView(
             physics: const ClampingScrollPhysics(),
-            child: _LegacyBlocksColumn(
-              blocks: widget.blocks,
-              textStyle: widget.textStyle,
-            ),
+            child: legacy,
           ),
         );
       },
@@ -208,7 +217,8 @@ bool _deltaHasRichEmbeds(List<dynamic> ops) {
     final ins = op['insert'];
     if (ins is! Map) continue;
     if (ins.containsKey(AnnouncementImageStripEmbed.type) ||
-        ins.containsKey('image')) {
+        ins.containsKey('image') ||
+        ins.containsKey(WorkInstructionProcessSectionEmbed.type)) {
       return true;
     }
   }
@@ -220,17 +230,24 @@ class _QuillDeltaBlocksColumn extends StatelessWidget {
   const _QuillDeltaBlocksColumn._({
     required this.ops,
     this.textStyle,
+    this.processSectionKeys = const {},
   });
 
   final List<dynamic> ops;
   final TextStyle? textStyle;
+  final Map<String, GlobalKey> processSectionKeys;
 
   static Widget? tryBuild({
     required BuildContext context,
     required List<dynamic> ops,
     TextStyle? textStyle,
+    Map<String, GlobalKey> processSectionKeys = const {},
   }) {
-    final column = _QuillDeltaBlocksColumn._(ops: ops, textStyle: textStyle);
+    final column = _QuillDeltaBlocksColumn._(
+      ops: ops,
+      textStyle: textStyle,
+      processSectionKeys: processSectionKeys,
+    );
     final children = column._buildChildren(context);
     if (children.isEmpty) return null;
     return column._wrap(context, children);
@@ -252,6 +269,17 @@ class _QuillDeltaBlocksColumn extends StatelessWidget {
         continue;
       }
       if (ins is! Map) continue;
+
+      final process = WorkInstructionProcessSectionEmbed.tryParseOpData(ins);
+      if (process != null) {
+        children.add(
+          KeyedSubtree(
+            key: processSectionKeys[process.name],
+            child: WorkInstructionProcessSectionBanner(data: process),
+          ),
+        );
+        continue;
+      }
 
       final stripRaw = ins[AnnouncementImageStripEmbed.type];
       if (stripRaw != null) {

@@ -56,7 +56,7 @@ String formatDateTimeToIsoDate(DateTime dateTime) {
 /// API 등에서 온 날짜 문자열을 표시·정렬용 `yyyy-MM-dd` 로 맞춘다.
 String normalizeToIsoDateString(String raw) {
   final v = raw.trim();
-  if (v.isEmpty) return v;
+  if (v.isEmpty || v == '0') return '';
   final isoPrefix = RegExp(r'^(\d{4}-\d{2}-\d{2})').firstMatch(v);
   if (isoPrefix != null) return isoPrefix.group(1)!;
   final dt = DateTime.tryParse(v);
@@ -64,6 +64,12 @@ String normalizeToIsoDateString(String raw) {
     return formatDateTimeToIsoDate(DateTime(dt.year, dt.month, dt.day));
   }
   return v;
+}
+
+/// 서버 date 컬럼 전송용. 빈 값·`"0"`은 null.
+String? jsonDateOrNull(String? raw) {
+  final n = normalizeToIsoDateString(raw ?? '');
+  return n.isEmpty ? null : n;
 }
 
 DateTime parseFlexibleDateString(String value, {DateTime? fallback}) {
@@ -149,11 +155,13 @@ String formatDateTimeRangeToString(
 }
 
 String formatDuration(String start, String end) {
-  String startDate = formatDateTimeToStringByDot(DateTime.parse(start));
-  String endDate =
-      end == '0' ? '' : formatDateTimeToStringByDot(DateTime.parse(end));
-
-  return '$startDate ~ $endDate';
+  final startDay = DateTime.tryParse(normalizeToIsoDateString(start));
+  final endNorm = normalizeToIsoDateString(end);
+  final endDay = endNorm.isEmpty ? null : DateTime.tryParse(endNorm);
+  if (startDay == null && endDay == null) return '';
+  if (startDay == null) return formatDateTimeToStringByDot(endDay!);
+  if (endDay == null) return '${formatDateTimeToStringByDot(startDay)} ~';
+  return '${formatDateTimeToStringByDot(startDay)} ~ ${formatDateTimeToStringByDot(endDay)}';
 }
 
 String getWeekDay(int index) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:w0001/data/model/human_model.dart';
 import 'package:w0001/util/funtions.dart';
+import 'package:w0001/util/human_korean_age.dart';
 import 'package:w0001/util/human_picker_display.dart';
 import 'package:w0001/util/responsive_layout.dart';
 import 'package:w0001/util/worker_skills_display.dart';
@@ -28,8 +29,10 @@ class HumanPickerSkillPanel extends StatelessWidget {
     final extras = d.extras;
     final hasSkills = hasPrimary || extras.isNotEmpty;
     final hasWage = human.hdailyWage > 0;
+    final ageLabel = humanKoreanAgeLabel(human.hnumber);
+    final hasAge = ageLabel != '-';
 
-    if (rrn.isEmpty && !hasSkills && !hasWage) {
+    if (rrn.isEmpty && !hasSkills && !hasWage && !hasAge) {
       return Text(
         '작업 정보 미등록',
         style: tt.labelSmall?.copyWith(
@@ -61,7 +64,7 @@ class HumanPickerSkillPanel extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          if (hasSkills || hasWage) SizedBox(height: context.rsi(4)),
+          if (hasSkills || hasWage || hasAge) SizedBox(height: context.rsi(4)),
         ],
         if (hasSkills)
           _SkillLine(
@@ -79,6 +82,23 @@ class HumanPickerSkillPanel extends StatelessWidget {
             labelStyle: labelStyle,
             child: Text(
               getPrice(price: human.hdailyWage),
+              style: tt.labelSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: cs.onSurface,
+                height: 1.15,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+        if (hasAge) ...[
+          if (hasSkills || hasWage) SizedBox(height: context.rsi(3)),
+          _SkillLine(
+            label: '만나이',
+            labelStyle: labelStyle,
+            child: Text(
+              ageLabel,
               style: tt.labelSmall?.copyWith(
                 fontWeight: FontWeight.w700,
                 color: cs.onSurface,

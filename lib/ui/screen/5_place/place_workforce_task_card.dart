@@ -213,7 +213,7 @@ class _PlaceWorkforceTaskCardState extends State<PlaceWorkforceTaskCard> {
                                 wageLabel: getPrice(
                                   price: widget.rowsForTask[i].dailywage,
                                 ),
-                                settled: widget.rowsForTask[i].paid == 1,
+                                settled: widget.rowsForTask[i].paid,
                                 canEdit: widget.canEdit,
                                 hasWorkInstruction:
                                     !workInstructionBlocksLookEmpty(
@@ -347,7 +347,7 @@ class _PlaceWorkforceOtherRolesCollapsibleCardState
                           compact: true,
                           name: widget.humanName(r.hid),
                           wageLabel: getPrice(price: r.dailywage),
-                          settled: r.paid == 1,
+                          settled: r.paid,
                           canEdit: widget.canEdit,
                           hasWorkInstruction: !workInstructionBlocksLookEmpty(
                             r.resolvedInstructionBlocks,

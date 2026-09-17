@@ -65,6 +65,12 @@ final class HttpParseException extends HttpClientException {
       : super(message);
 }
 
+bool httpErrorIsNotFound(Object error) {
+  if (error is HttpClientException) return error.statusCode == 404;
+  if (error is DioException) return error.response?.statusCode == 404;
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // App HTTP (Dio) — GET/POST/PATCH/DELETE, JWT, refresh
 // ([AuthTokenStorage]에 토큰 보관)

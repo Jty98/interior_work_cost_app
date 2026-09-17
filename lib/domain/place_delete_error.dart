@@ -63,7 +63,7 @@ PlacePermanentDeleteBlocked? tryParsePlacePermanentDeleteBlocked(Object? body) {
   if (body is Map<String, dynamic>) {
     root = body;
   } else if (body is Map) {
-    root = Map<String, dynamic>.from(body);
+    root = _stringKeyMap(body);
   } else if (body is String && body.trim().isNotEmpty) {
     return PlacePermanentDeleteBlocked(message: body.trim());
   } else {
@@ -73,7 +73,7 @@ PlacePermanentDeleteBlocked? tryParsePlacePermanentDeleteBlocked(Object? body) {
   final detail = root['detail'];
   Map<String, dynamic>? detailMap;
   if (detail is Map) {
-    detailMap = Map<String, dynamic>.from(detail);
+    detailMap = _stringKeyMap(detail);
   }
 
   final blocked = <String>[];
@@ -115,14 +115,26 @@ PlacePermanentDeleteBlocked? tryParsePlacePermanentDeleteBlocked(Object? body) {
 
 /// 현장 삭제 실패 시 사용자 안내 문구.
 String userMessageForPlaceDeleteFailure(Object error) {
-  final h = unwrapHttpClientException(error);
-  if (h is HttpStatusException && h.statusCode == 409) {
-    final blocked = tryParsePlacePermanentDeleteBlocked(h.body);
-    if (blocked != null) return blocked.displayMessage;
+  try {
+    final h = unwrapHttpClientException(error);
+    if (h is HttpStatusException && h.statusCode == 409) {
+      final blocked = tryParsePlacePermanentDeleteBlocked(h.body);
+      if (blocked != null) return blocked.displayMessage;
+    }
+    if (error is DioException && error.response?.statusCode == 409) {
+      final blocked = tryParsePlacePermanentDeleteBlocked(error.response?.data);
+      if (blocked != null) return blocked.displayMessage;
+    }
+    return snackMessageForHttpFailure(error) ?? '현장 삭제에 실패했습니다.';
+  } catch (_) {
+    return '현장 삭제에 실패했습니다.';
   }
-  if (error is DioException && error.response?.statusCode == 409) {
-    final blocked = tryParsePlacePermanentDeleteBlocked(error.response?.data);
-    if (blocked != null) return blocked.displayMessage;
-  }
-  return snackMessageForHttpFailure(error) ?? '현장 삭제에 실패했습니다.';
+}
+
+Map<String, dynamic> _stringKeyMap(Map raw) {
+  final out = <String, dynamic>{};
+  raw.forEach((k, v) {
+    out[k.toString()] = v;
+  });
+  return out;
 }

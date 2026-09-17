@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,6 +46,13 @@ class _WorkerSupplyCategorySection {
   final List<WorkerSupplyPlace> places;
 }
 
+class _WorkerMapException implements Exception {
+  const _WorkerMapException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 class WorkerSupplyMapScreen extends ConsumerStatefulWidget {
   const WorkerSupplyMapScreen({super.key});
 
@@ -65,6 +74,8 @@ class _WorkerSupplyMapScreenState extends ConsumerState<WorkerSupplyMapScreen> {
 
   KakaoMapController? _mapController;
   var _mapReady = false;
+  var _bootstrapDone = false;
+  var _locationDeniedForever = false;
   var _pendingCenterOnMapReady = false;
   LatLng _mapCenter = _fallbackCenter;
   LatLng? _myLocationCenter;
@@ -113,9 +124,28 @@ class _WorkerSupplyMapScreenState extends ConsumerState<WorkerSupplyMapScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadFromMyLocation(moveMap: true, fetchData: false);
-    });
+    // WebView(카카오맵)가 뜨기 전에 위치 권한을 먼저 요청한다.
+    // 둘을 동시에 띄우면 iOS/Android에서 시스템 권한 다이얼로그가 안 뜨는 경우가 있다.
+    _bootstrapLocationThenShowMap();
+  }
+
+  Future<void> _bootstrapLocationThenShowMap() async {
+    try {
+      final center = await _resolveMyLocationCenter();
+      if (!mounted) return;
+      setState(() {
+        _mapCenter = center;
+        _myLocationCenter = center;
+        _pendingCenterOnMapReady = true;
+        _bootstrapDone = true;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _bootstrapDone = true;
+      });
+    }
   }
 
   @override
@@ -662,18 +692,35 @@ class _WorkerSupplyMapScreenState extends ConsumerState<WorkerSupplyMapScreen> {
   }
 
   Future<LatLng> _resolveMyLocationCenter() async {
+    _locationDeniedForever = false;
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      throw const _WorkerMapException('기기 위치 서비스가 꺼져 있습니다. 설정에서 위치를 켜주세요.');
+    }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      throw StateError('위치 권한이 없어 내 위치 반경 조회를 할 수 없습니다.');
+    if (permission == LocationPermission.deniedForever) {
+      _locationDeniedForever = true;
+      throw const _WorkerMapException('위치 권한이 거부되어 있습니다. 설정에서 허용해주세요.');
     }
-    final pos = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
-    );
-    return LatLng(pos.latitude, pos.longitude);
+    if (permission == LocationPermission.denied) {
+      throw const _WorkerMapException('위치 권한이 없어 내 위치 반경 조회를 할 수 없습니다.');
+    }
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+      return LatLng(pos.latitude, pos.longitude);
+    } on TimeoutException {
+      throw const _WorkerMapException(
+        '현재 위치를 가져오지 못했습니다. 잠시 후 다시 시도해주세요.',
+      );
+    }
   }
 
   Future<void> _loadFromMyLocation({
@@ -2041,70 +2088,80 @@ class _WorkerSupplyMapScreenState extends ConsumerState<WorkerSupplyMapScreen> {
           body: Stack(
             children: [
               Positioned.fill(
-                child: KakaoMap(
-                  center: _mapCenter,
-                  currentLevel: 5,
-                  minLevel: 1,
-                  maxLevel: 14,
-                  markers: _mapReady ? _buildMarkers() : const <Marker>[],
-                  onMapCreated: (controller) async {
-                    _mapController = controller;
-                    try {
-                      if (_pendingCenterOnMapReady) {
-                        await controller.setCenter(_mapCenter);
-                        _pendingCenterOnMapReady = false;
-                      }
-                      final bounds = await controller.getBounds();
-                      if (!mounted) return;
-                      setState(() {
-                        _mapReady = true;
-                        _currentBounds = bounds;
-                      });
-                    } catch (e) {
-                      if (!mounted) return;
-                      setState(() {
-                        _mapReady = false;
-                        _error = '지도를 초기화하지 못했습니다. 카카오 키 설정을 확인해주세요.\n$e';
-                      });
-                    }
-                  },
-                  onMarkerTap: (markerId, _, __) {
-                    if (markerId == _myLocationMarkerId) return;
-                    if (markerId.startsWith('__cluster__:')) {
-                      final clusterId =
-                          markerId.replaceFirst('__cluster__:', '');
-                      final target =
-                          _clusters.where((row) => row.id == clusterId);
-                      if (target.isNotEmpty) {
-                        _zoomIntoClusterAndSearch(target.first);
-                      }
-                      return;
-                    }
-                    final place = _placeByMarkerId(markerId);
-                    if (place == null) return;
-                    final category = _markerCategoryById[markerId];
-                    _focusPlaceAndOpenActions(
-                      category ?? WorkerSupplyCategory.hardware,
-                      place,
-                    );
-                  },
-                  onCameraIdle: (latLng, level) async {
-                    if (!_mapReady) return;
-                    _mapCenter = latLng;
-                    _currentMapLevel = level;
-                    if (_mapController == null) return;
-                    try {
-                      final bounds = await _mapController!.getBounds();
-                      if (!mounted) return;
-                      setState(() {
-                        _currentBounds = bounds;
-                        _showSearchInViewButton =
-                            _isSearchInViewEligible(_selectedCategory) &&
-                                _hasMapMovedEnoughFromLastSearch();
-                      });
-                    } catch (_) {}
-                  },
-                ),
+                child: !_bootstrapDone
+                    ? const ColoredBox(
+                        color: Color(0xFFF4F6F8),
+                        child: Center(
+                          child: HammerLoadingIndicator(
+                            size: 104,
+                            label: '위치 권한을 확인하는 중...',
+                          ),
+                        ),
+                      )
+                    : KakaoMap(
+                        center: _mapCenter,
+                        currentLevel: 5,
+                        minLevel: 1,
+                        maxLevel: 14,
+                        markers: _mapReady ? _buildMarkers() : const <Marker>[],
+                        onMapCreated: (controller) async {
+                          _mapController = controller;
+                          try {
+                            if (_pendingCenterOnMapReady) {
+                              await controller.setCenter(_mapCenter);
+                              _pendingCenterOnMapReady = false;
+                            }
+                            final bounds = await controller.getBounds();
+                            if (!mounted) return;
+                            setState(() {
+                              _mapReady = true;
+                              _currentBounds = bounds;
+                            });
+                          } catch (e) {
+                            if (!mounted) return;
+                            setState(() {
+                              _mapReady = false;
+                              _error = '지도를 초기화하지 못했습니다. 카카오 키 설정을 확인해주세요.\n$e';
+                            });
+                          }
+                        },
+                        onMarkerTap: (markerId, _, __) {
+                          if (markerId == _myLocationMarkerId) return;
+                          if (markerId.startsWith('__cluster__:')) {
+                            final clusterId =
+                                markerId.replaceFirst('__cluster__:', '');
+                            final target =
+                                _clusters.where((row) => row.id == clusterId);
+                            if (target.isNotEmpty) {
+                              _zoomIntoClusterAndSearch(target.first);
+                            }
+                            return;
+                          }
+                          final place = _placeByMarkerId(markerId);
+                          if (place == null) return;
+                          final category = _markerCategoryById[markerId];
+                          _focusPlaceAndOpenActions(
+                            category ?? WorkerSupplyCategory.hardware,
+                            place,
+                          );
+                        },
+                        onCameraIdle: (latLng, level) async {
+                          if (!_mapReady) return;
+                          _mapCenter = latLng;
+                          _currentMapLevel = level;
+                          if (_mapController == null) return;
+                          try {
+                            final bounds = await _mapController!.getBounds();
+                            if (!mounted) return;
+                            setState(() {
+                              _currentBounds = bounds;
+                              _showSearchInViewButton =
+                                  _isSearchInViewEligible(_selectedCategory) &&
+                                      _hasMapMovedEnoughFromLastSearch();
+                            });
+                          } catch (_) {}
+                        },
+                      ),
               ),
               if (_isLoading)
                 const Positioned.fill(
@@ -2224,14 +2281,28 @@ class _WorkerSupplyMapScreenState extends ConsumerState<WorkerSupplyMapScreen> {
                           ),
                           child: Padding(
                             padding: EdgeInsets.all(context.rsi(10)),
-                            child: Text(
-                              _error!,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                    color: cs.onErrorContainer,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _error!,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        color: cs.onErrorContainer,
+                                      ),
+                                ),
+                                if (_locationDeniedForever) ...[
+                                  SizedBox(height: context.rsi(8)),
+                                  TextButton(
+                                    onPressed: () async {
+                                      await Geolocator.openAppSettings();
+                                    },
+                                    child: const Text('설정 열기'),
                                   ),
+                                ],
+                              ],
                             ),
                           ),
                         ),
@@ -2245,7 +2316,7 @@ class _WorkerSupplyMapScreenState extends ConsumerState<WorkerSupplyMapScreen> {
                 bottom: context.rsi(120) + MediaQuery.paddingOf(context).bottom,
                 child: FloatingActionButton.small(
                   heroTag: 'worker-supply-my-location',
-                  onPressed: _isLoading
+                  onPressed: (_isLoading || !_bootstrapDone)
                       ? null
                       : () {
                           _loadFromMyLocation(moveMap: true, fetchData: false);

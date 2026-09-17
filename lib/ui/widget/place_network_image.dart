@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:w0001/util/place_photo/place_document_url_debug.dart';
 
 bool isHttpImageUrl(String url) =>
     url.startsWith('http://') || url.startsWith('https://');
@@ -32,6 +33,9 @@ class PlaceNetworkImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!isHttpImageUrl(url)) {
+      if (url.isNotEmpty && !url.startsWith('local://')) {
+        placeDocUrlDebugImage(action: 'skip-non-http', url: url);
+      }
       return errorBuilder?.call(context) ?? const SizedBox.shrink();
     }
 
@@ -52,12 +56,15 @@ class PlaceNetworkImage extends StatelessWidget {
       placeholder: (_, __) =>
           placeholder?.call(context) ??
           ColoredBox(color: cs.surfaceContainerHighest),
-      errorWidget: (_, __, ___) =>
-          errorBuilder?.call(context) ??
-          Icon(
-            Icons.broken_image_outlined,
-            color: cs.onSurfaceVariant,
-          ),
+      errorWidget: (_, imageUrl, error) {
+        placeDocUrlDebugImage(
+            action: 'load-error', url: imageUrl, error: error);
+        return errorBuilder?.call(context) ??
+            Icon(
+              Icons.broken_image_outlined,
+              color: cs.onSurfaceVariant,
+            );
+      },
     );
   }
 }

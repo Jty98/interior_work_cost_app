@@ -13,7 +13,6 @@ import 'package:w0001/ui/screen/announcements/worker_announcement_rich_quill.dar
 import 'package:w0001/ui/widget/place_picker/place_cost_picker_sheet.dart';
 import 'package:w0001/theme/app_input_styles.dart';
 import 'package:w0001/theme/app_segmented_button.dart';
-import 'package:w0001/ui/widget/keyboard_aware.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:w0001/util/responsive_layout.dart';
 import 'package:w0001/ui/widget/app_text_field.dart';
@@ -62,8 +61,7 @@ class AdminWorkerAnnouncementEditScreen extends ConsumerStatefulWidget {
 }
 
 class _AdminWorkerAnnouncementEditScreenState
-    extends ConsumerState<AdminWorkerAnnouncementEditScreen>
-    with KeyboardScrollIntoViewMixin {
+    extends ConsumerState<AdminWorkerAnnouncementEditScreen> {
   final _titleCtrl = TextEditingController();
   WorkerAnnouncementScope _scope = WorkerAnnouncementScope.global;
   int? _placeId;
@@ -76,6 +74,7 @@ class _AdminWorkerAnnouncementEditScreenState
   late QuillController _quillCtrl;
   final _editorFocus = FocusNode();
   final _quillScroll = ScrollController();
+  final _pageScroll = ScrollController();
   final GlobalKey _editorBlockKey = GlobalKey();
 
   bool _toolbarVisible = false;
@@ -124,6 +123,7 @@ class _AdminWorkerAnnouncementEditScreenState
     }
 
     _editorFocus.addListener(_onEditorFocusChanged);
+    _quillCtrl.addListener(_onQuillChanged);
     _toolbarVisible = _editorFocus.hasFocus;
   }
 
@@ -162,19 +162,12 @@ class _AdminWorkerAnnouncementEditScreenState
   }
 
   void _replaceQuillDocument(Document doc) {
+    _quillCtrl.removeListener(_onQuillChanged);
     _quillCtrl.dispose();
     _quillCtrl = WorkerAnnouncementQuillCodec.createEditingController(
       document: doc,
     );
-  }
-
-  @override
-  GlobalKey get keyboardScrollTargetKey => _editorBlockKey;
-
-  @override
-  void onKeyboardMetricsChanged() {
-    if (!_editorFocus.hasFocus) return;
-    scheduleKeyboardScrollIntoView();
+    _quillCtrl.addListener(_onQuillChanged);
   }
 
   void _onEditorFocusChanged() {
@@ -186,17 +179,55 @@ class _AdminWorkerAnnouncementEditScreenState
       });
     }
     if (v) {
-      scheduleKeyboardScrollIntoView();
+      Future<void>.delayed(const Duration(milliseconds: 280), () {
+        if (!mounted || !_editorFocus.hasFocus) return;
+        _scrollCaretIntoView();
+      });
     }
+  }
+
+  void _onQuillChanged() {
+    if (!_editorFocus.hasFocus) return;
+    final sel = _quillCtrl.selection;
+    if (!sel.isValid || !sel.isCollapsed) return;
+    final len = _quillCtrl.document.length;
+    if (len > 1 && sel.extentOffset < len - 2) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_editorFocus.hasFocus) return;
+      _scrollPageToEnd();
+    });
+  }
+
+  void _scrollCaretIntoView() {
+    final ctx = _editorBlockKey.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      alignment: 0.55,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _scrollPageToEnd() {
+    if (!_pageScroll.hasClients) return;
+    final pos = _pageScroll.position;
+    final max = pos.maxScrollExtent;
+    // 제목을 보려고 위로 올린 상태면 따라가지 않음.
+    if (pos.pixels < max - 140) return;
+    if (max <= pos.pixels + 4) return;
+    _pageScroll.jumpTo(max);
   }
 
   @override
   void dispose() {
     _editorFocus.removeListener(_onEditorFocusChanged);
+    _quillCtrl.removeListener(_onQuillChanged);
     _titleCtrl.dispose();
     _quillCtrl.dispose();
     _editorFocus.dispose();
     _quillScroll.dispose();
+    _pageScroll.dispose();
     super.dispose();
   }
 
@@ -314,6 +345,129 @@ class _AdminWorkerAnnouncementEditScreenState
     }
   }
 
+  Widget _buildMetaHeader({
+    required BuildContext context,
+    required PlaceAnnouncementEditAnchor? anchor,
+    required bool showScopeUi,
+    required ColorScheme cs,
+    required TextTheme tt,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        context.rsi(16),
+        context.rsi(12),
+        context.rsi(16),
+        context.rsi(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (anchor != null) ...[
+            Text(
+              '「${anchor.displayName}」 공지',
+              textAlign: TextAlign.center,
+              style: tt.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.35,
+              ),
+            ),
+            SizedBox(height: context.rsi(12)),
+          ],
+          AppTextField(
+            controller: _titleCtrl,
+            style: AppInputStyles.fieldText(context),
+            decoration: const InputDecoration(
+              labelText: '제목',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            textInputAction: TextInputAction.next,
+          ),
+          if (showScopeUi) ...[
+            SizedBox(height: context.rsi(12)),
+            Text(
+              '공지 범위',
+              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            SizedBox(height: context.rsi(6)),
+            SegmentedButton<WorkerAnnouncementScope>(
+              showSelectedIcon: false,
+              style: AppSegmentedButton.styleFrom(),
+              segments: const [
+                ButtonSegment(
+                  value: WorkerAnnouncementScope.global,
+                  label: Text('전체 공지'),
+                ),
+                ButtonSegment(
+                  value: WorkerAnnouncementScope.place,
+                  label: Text('현장 공지'),
+                ),
+              ],
+              selected: {_scope},
+              onSelectionChanged: _busy
+                  ? null
+                  : (next) {
+                      setState(() {
+                        _scope = next.first;
+                        if (_scope == WorkerAnnouncementScope.global) {
+                          _placeId = null;
+                          _selectedPlaceName = null;
+                        }
+                      });
+                    },
+            ),
+            if (_scope == WorkerAnnouncementScope.place) ...[
+              SizedBox(height: context.rsi(8)),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                title: Text(
+                  _selectedPlaceName?.trim().isNotEmpty == true
+                      ? _selectedPlaceName!.trim()
+                      : '현장을 선택하세요',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _busy ? null : _pickPlaceForAnnouncement,
+              ),
+            ],
+          ] else ...[
+            SizedBox(height: context.rsi(12)),
+            Text(
+              '공지 범위',
+              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            SizedBox(height: context.rsi(6)),
+            Container(
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: cs.outlineVariant.withValues(alpha: 0.5),
+                ),
+              ),
+              padding: EdgeInsets.symmetric(
+                horizontal: context.rsi(12),
+                vertical: context.rsi(10),
+              ),
+              child: Text(
+                _effectiveScope == WorkerAnnouncementScope.global
+                    ? '전체 공지 (수정 불가)'
+                    : '현장 공지 (수정 불가)',
+                style: tt.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final anchor = widget.placeAnchor;
@@ -321,138 +475,58 @@ class _AdminWorkerAnnouncementEditScreenState
     final isNew = widget.existing == null;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final kb = MediaQuery.viewInsetsOf(context).bottom;
+    final keyboardOpen = kb > 0;
+    final toolbarH = _toolbarVisible
+        ? context.rs(52) + (_uploadingImages ? context.rsi(28) : 0)
+        : 0.0;
+    final canSave = !_busy && !_uploadingImages && !_loadingEditor;
+    final editorMinH = context.rs(200);
+    final bottomGap = toolbarH +
+        (keyboardOpen ? kb : MediaQuery.paddingOf(context).bottom) +
+        context.rsi(24);
 
     return Scaffold(
-      resizeToAvoidBottomInset: true,
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: Text(
           anchor != null
               ? (isNew ? '공지 작성' : '공지 수정')
               : (isNew ? '새 공지' : '공지 수정'),
         ),
+        actions: [
+          Padding(
+            padding: EdgeInsets.only(right: context.rsi(8)),
+            child: FilledButton(
+              onPressed: canSave ? _save : null,
+              child: const Text('저장'),
+            ),
+          ),
+        ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: Stack(
+        fit: StackFit.expand,
         children: [
-          Expanded(
+          SingleChildScrollView(
+            controller: _pageScroll,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+            padding: EdgeInsets.only(bottom: bottomGap),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    context.rsi(16),
-                    context.rsi(12),
-                    context.rsi(16),
-                    context.rsi(8),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (anchor != null) ...[
-                        Text(
-                          '「${anchor.displayName}」 공지',
-                          textAlign: TextAlign.center,
-                          style: tt.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.35,
-                          ),
-                        ),
-                        SizedBox(height: context.rsi(12)),
-                      ],
-                      AppTextField(
-                        controller: _titleCtrl,
-                        style: AppInputStyles.fieldText(context),
-                        decoration: const InputDecoration(
-                          labelText: '제목',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        textInputAction: TextInputAction.next,
-                      ),
-                      if (showScopeUi) ...[
-                        SizedBox(height: context.rsi(12)),
-                        Text(
-                          '공지 범위',
-                          style: tt.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        SizedBox(height: context.rsi(6)),
-                        SegmentedButton<WorkerAnnouncementScope>(
-                          showSelectedIcon: false,
-                          style: AppSegmentedButton.styleFrom(),
-                          segments: const [
-                            ButtonSegment(
-                              value: WorkerAnnouncementScope.global,
-                              label: Text('전체 공지'),
-                            ),
-                            ButtonSegment(
-                              value: WorkerAnnouncementScope.place,
-                              label: Text('현장 공지'),
-                            ),
-                          ],
-                          selected: {_scope},
-                          onSelectionChanged: _busy
-                              ? null
-                              : (next) {
-                                  setState(() {
-                                    _scope = next.first;
-                                    if (_scope ==
-                                        WorkerAnnouncementScope.global) {
-                                      _placeId = null;
-                                      _selectedPlaceName = null;
-                                    }
-                                  });
-                                },
-                        ),
-                        if (_scope == WorkerAnnouncementScope.place) ...[
-                          SizedBox(height: context.rsi(8)),
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            visualDensity: VisualDensity.compact,
-                            title: Text(
-                              _selectedPlaceName?.trim().isNotEmpty == true
-                                  ? _selectedPlaceName!.trim()
-                                  : '현장을 선택하세요',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: _busy ? null : _pickPlaceForAnnouncement,
-                          ),
-                        ],
-                      ] else ...[
-                        SizedBox(height: context.rsi(12)),
-                        Text(
-                          '공지 범위',
-                          style: tt.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        SizedBox(height: context.rsi(6)),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerLowest,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: cs.outlineVariant.withValues(alpha: 0.5),
-                            ),
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: context.rsi(12),
-                            vertical: context.rsi(10),
-                          ),
-                          child: Text(
-                            _effectiveScope == WorkerAnnouncementScope.global
-                                ? '전체 공지 (수정 불가)'
-                                : '현장 공지 (수정 불가)',
-                            style: tt.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: cs.onSurface,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+                GestureDetector(
+                  onTap: () {
+                    if (_editorFocus.hasFocus) {
+                      _editorFocus.unfocus();
+                    }
+                  },
+                  behavior: HitTestBehavior.deferToChild,
+                  child: _buildMetaHeader(
+                    context: context,
+                    anchor: anchor,
+                    showScopeUi: showScopeUi,
+                    cs: cs,
+                    tt: tt,
                   ),
                 ),
                 Padding(
@@ -469,20 +543,17 @@ class _AdminWorkerAnnouncementEditScreenState
                     ),
                   ),
                 ),
-                Expanded(
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: context.rsi(16)),
                   child: KeyedSubtree(
                     key: _editorBlockKey,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        context.rsi(16),
-                        0,
-                        context.rsi(16),
-                        context.rsi(8),
-                      ),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: editorMinH),
                       child: _loadingEditor
                           ? Skeletonizer(
                               enabled: true,
                               child: Container(
+                                height: editorMinH,
                                 decoration: BoxDecoration(
                                   color: cs.surfaceContainerLow,
                                   borderRadius: BorderRadius.circular(12),
@@ -511,7 +582,9 @@ class _AdminWorkerAnnouncementEditScreenState
                                   scrollController: _quillScroll,
                                   placeholder: '본문을 입력하세요',
                                   decorated: true,
-                                  fillParentHeight: true,
+                                  fillParentHeight: false,
+                                  scrollable: false,
+                                  expands: false,
                                 ),
                     ),
                   ),
@@ -519,71 +592,29 @@ class _AdminWorkerAnnouncementEditScreenState
               ],
             ),
           ),
-          if (_toolbarVisible) ...[
-            WorkerAnnouncementRichQuillToolbar(
-              controller: _quillCtrl,
-              variant: WorkerAnnouncementRichQuillToolbarVariant.bottomSheetBar,
-              toolbarConfig: _toolbarConfig,
-              uploading: _uploadingImages,
-              uploadHintText: '이미지 선택 중…',
-              leadingToolbarWidget: _AnnouncementFontSizeDropdown(
-                controller: _quillCtrl,
-                editorFocus: _editorFocus,
-                enabled: !_busy && !_uploadingImages,
-              ),
-            ),
-          ],
-          Container(
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: cs.surface,
-              border: Border(
-                top: BorderSide(
-                  color: cs.outlineVariant.withValues(alpha: 0.6),
-                ),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 12,
-                  offset: const Offset(0, -2),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: context.rsi(16),
-                  vertical: context.rsi(12),
-                ),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: (_busy || _uploadingImages || _loadingEditor)
-                        ? null
-                        : _save,
-                    style: FilledButton.styleFrom(
-                      padding: EdgeInsets.symmetric(vertical: context.rsi(16)),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: Skeletonizer(
-                      enabled: _busy,
-                      child: Text(
-                        '저장',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: cs.onPrimary,
-                            ),
-                      ),
-                    ),
+          if (_toolbarVisible)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: kb,
+              child: SafeArea(
+                top: false,
+                bottom: !keyboardOpen,
+                child: WorkerAnnouncementRichQuillToolbar(
+                  controller: _quillCtrl,
+                  variant:
+                      WorkerAnnouncementRichQuillToolbarVariant.bottomSheetBar,
+                  toolbarConfig: _toolbarConfig,
+                  uploading: _uploadingImages,
+                  uploadHintText: '이미지 선택 중…',
+                  leadingToolbarWidget: _AnnouncementFontSizeDropdown(
+                    controller: _quillCtrl,
+                    editorFocus: _editorFocus,
+                    enabled: !_busy && !_uploadingImages,
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

@@ -43,6 +43,11 @@ final class MaterialCostsRemoteApi {
   }
 
   Future<void> delete(int mid) async {
-    await _http.delete<dynamic>(ApiEndpoint.materialCostsMid(mid));
+    try {
+      await _http.delete<dynamic>(ApiEndpoint.materialCostsMid(mid));
+    } catch (e) {
+      if (httpErrorIsNotFound(e)) return;
+      rethrow;
+    }
   }
 }

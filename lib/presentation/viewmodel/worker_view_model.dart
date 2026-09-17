@@ -8,6 +8,7 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:w0001/data/datasources/remote/http_client.dart';
 import 'package:w0001/data/datasources/remote/list_query.dart';
 import 'package:w0001/data/model/human_model.dart';
 import 'package:w0001/data/model/place_dropdown_model.dart';
@@ -652,7 +653,7 @@ class WorkerViewModel extends Notifier<WorkerState> {
   ListQuery _buildWorkersQuery({String? cursor}) {
     final q = searchWorkerDetailTextContoller.text.trim();
     return ListQuery(
-      hdelete: 0,
+      hdelete: false,
       q: q.isEmpty ? null : q,
       limit: kHumanListPageSize,
       cursor: cursor,
@@ -676,8 +677,21 @@ class WorkerViewModel extends Notifier<WorkerState> {
   }
 
   Future<void> refreshWorkCostsFromGlobalFetch() async {
+    final loadedHumans = state.workCostItemsByHuman.keys.toList();
+    final snapshot = {
+      for (final e in state.workCostItemsByHuman.entries)
+        e.key: List<TotalWorkCostModel>.from(e.value),
+    };
     state = state.copyWith(checkboxStates: {});
     await fetchWorkCost();
+    if (!ref.mounted) return;
+    if (snapshot.isNotEmpty) {
+      state = state.copyWith(workCostItemsByHuman: snapshot);
+    }
+    for (final key in loadedHumans) {
+      if (!ref.mounted) return;
+      await ensureWorkCostItemsLoaded(key, force: true);
+    }
   }
 
   /// [FetchData.fetchAllData] 등에서 호출
@@ -718,7 +732,7 @@ class WorkerViewModel extends Notifier<WorkerState> {
   int _sumUnpaidWorkCostPrices(List<TotalWorkCostModel> list) {
     var price = 0;
     for (final e in list) {
-      if (e.wcomplete == 0) price += e.price;
+      if (!e.wcomplete) price += e.price;
     }
     return price;
   }
@@ -786,11 +800,11 @@ class WorkerViewModel extends Notifier<WorkerState> {
   }
 
   List<int> get selectedUnpaidWidList => state.selectedWidList
-      .where((wid) => workCostByWid(wid)?.wcomplete == 0)
+      .where((wid) => workCostByWid(wid)?.wcomplete == false)
       .toList();
 
   List<int> get selectedPaidWidList => state.selectedWidList
-      .where((wid) => workCostByWid(wid)?.wcomplete == 1)
+      .where((wid) => workCostByWid(wid)?.wcomplete == true)
       .toList();
 
   int get selectedPaidCost {
@@ -859,10 +873,10 @@ class WorkerViewModel extends Notifier<WorkerState> {
   }
 
   List<int> unpaidWidsIn(List<TotalWorkCostModel> items) =>
-      items.where((e) => e.wcomplete == 0).map((e) => e.wid).toList();
+      items.where((e) => !e.wcomplete).map((e) => e.wid).toList();
 
   List<int> paidWidsIn(List<TotalWorkCostModel> items) =>
-      items.where((e) => e.wcomplete == 1).map((e) => e.wid).toList();
+      items.where((e) => e.wcomplete).map((e) => e.wid).toList();
 
   void toggleSelectAllUnpaidIn(List<TotalWorkCostModel> items) =>
       toggleSelectAllWids(unpaidWidsIn(items));
@@ -880,7 +894,7 @@ class WorkerViewModel extends Notifier<WorkerState> {
     final r = state.dateTimeRange;
     final q = _workCostSearchQuery.trim();
     return listQueryForDateRange(r.start, r.end).copyWith(
-      wcomplete: state.isIncomplete ? 0 : null,
+      wcomplete: state.isIncomplete ? false : null,
       pid: _activeWorkCostPlacePid,
       q: q.isEmpty ? null : q,
       cursor: cursor,
@@ -938,7 +952,7 @@ class WorkerViewModel extends Notifier<WorkerState> {
   Future<void> _fetchWorkCostLegacy(
       {WorkCostPeriodTotals? presetTotals}) async {
     final r = state.dateTimeRange;
-    final wcomplete = state.isIncomplete ? 0 : null;
+    final wcomplete = state.isIncomplete ? false : null;
     final list = await _workCostUseCase.getWorkCostsByDateRange(
       r.start,
       r.end,
@@ -1065,9 +1079,12 @@ class WorkerViewModel extends Notifier<WorkerState> {
     return null;
   }
 
-  Future<void> ensureWorkCostItemsLoaded(String uniqueHuman) async {
+  Future<void> ensureWorkCostItemsLoaded(
+    String uniqueHuman, {
+    bool force = false,
+  }) async {
     if (state.workCostUsesLegacyList) return;
-    if (state.workCostItemsByHuman.containsKey(uniqueHuman)) return;
+    if (!force && state.workCostItemsByHuman.containsKey(uniqueHuman)) return;
     if (state.workCostItemsLoadingKey == uniqueHuman) return;
 
     final hid = _hidForUniqueHuman(uniqueHuman);
@@ -1080,7 +1097,7 @@ class WorkerViewModel extends Notifier<WorkerState> {
         r.start,
         r.end,
         hid: hid,
-        wcomplete: state.isIncomplete ? 0 : null,
+        wcomplete: state.isIncomplete ? false : null,
       );
       _mergeWorkCostItemsIntoState(items);
       state = state.copyWith(
@@ -1141,7 +1158,7 @@ class WorkerViewModel extends Notifier<WorkerState> {
   List<TotalWorkCostModel> workCostRowsFor(CompleteState filter) {
     final base = state.filteredTotalWorkCostList;
     if (filter == CompleteState.incomplete) {
-      return base.where((e) => e.wcomplete == 0).toList();
+      return base.where((e) => !e.wcomplete).toList();
     }
     return base;
   }
@@ -1174,7 +1191,7 @@ class WorkerViewModel extends Notifier<WorkerState> {
     await fetchWorkCost();
   }
 
-  Future<void> updateWComplete(int wcomplete, int id) async {
+  Future<void> updateWComplete(bool wcomplete, int id) async {
     await _workCostUseCase.toggleWorkCostCompletionStatus(wcomplete, id);
     await FetchData.onDataChanged(DataChangeEvent.workCostSaved);
   }
@@ -1185,7 +1202,15 @@ class WorkerViewModel extends Notifier<WorkerState> {
   }
 
   Future<void> deleteWorkCost(int wid) async {
-    await _workCostUseCase.deleteWorkCost(wid);
+    _removeWorkCostLocally(wid);
+    try {
+      await _workCostUseCase.deleteWorkCost(wid);
+    } catch (e) {
+      if (!httpErrorIsNotFound(e)) {
+        await FetchData.onDataChanged(DataChangeEvent.workCostSaved);
+        rethrow;
+      }
+    }
     await FetchData.onDataChanged(DataChangeEvent.workCostSaved);
   }
 
@@ -1203,8 +1228,106 @@ class WorkerViewModel extends Notifier<WorkerState> {
     required int wid,
     int? pwdid,
   }) async {
-    await _workCostUseCase.deleteWorkCostLinked(wid: wid, pwdid: pwdid);
+    _removeWorkCostLocally(wid);
+    try {
+      await _workCostUseCase.deleteWorkCostLinked(wid: wid, pwdid: pwdid);
+    } catch (e) {
+      if (!httpErrorIsNotFound(e)) {
+        await FetchData.onDataChanged(DataChangeEvent.workCostSaved);
+        rethrow;
+      }
+    }
     await FetchData.onDataChanged(DataChangeEvent.workCostSaved);
+  }
+
+  void _removeWorkCostLocally(int wid) {
+    TotalWorkCostModel? removed;
+    for (final e in state.totalWorkCostList) {
+      if (e.wid == wid) {
+        removed = e;
+        break;
+      }
+    }
+    if (removed == null) {
+      for (final items in state.workCostItemsByHuman.values) {
+        for (final e in items) {
+          if (e.wid == wid) {
+            removed = e;
+            break;
+          }
+        }
+        if (removed != null) break;
+      }
+    }
+
+    final nextItems = <String, List<TotalWorkCostModel>>{};
+    for (final entry in state.workCostItemsByHuman.entries) {
+      nextItems[entry.key] = [
+        for (final e in entry.value)
+          if (e.wid != wid) e,
+      ];
+    }
+    state = state.copyWith(
+      totalWorkCostList: [
+        for (final e in state.totalWorkCostList)
+          if (e.wid != wid) e,
+      ],
+      filteredTotalWorkCostList: [
+        for (final e in state.filteredTotalWorkCostList)
+          if (e.wid != wid) e,
+      ],
+      workCostItemsByHuman: nextItems,
+    );
+
+    if (removed == null) return;
+    final key = 'name:${removed.hname}#number:${removed.hnumber}';
+    final summaries = [
+      for (final s in state.workCostSummaries)
+        if (s.uniqueHumanKey == key)
+          WorkCostWorkerSummary(
+            hid: s.hid,
+            hname: s.hname,
+            hnumber: s.hnumber,
+            hstar: s.hstar,
+            unpaidCount: !removed.wcomplete
+                ? (s.unpaidCount - 1).clamp(0, 1 << 30)
+                : s.unpaidCount,
+            unpaidAmount: !removed.wcomplete
+                ? (s.unpaidAmount - removed.price).clamp(0, 1 << 30)
+                : s.unpaidAmount,
+            paidCount: removed.wcomplete
+                ? (s.paidCount - 1).clamp(0, 1 << 30)
+                : s.paidCount,
+            paidAmount: removed.wcomplete
+                ? (s.paidAmount - removed.price).clamp(0, 1 << 30)
+                : s.paidAmount,
+            hdailyWage: s.hdailyWage,
+            hdefaultRole: s.hdefaultRole,
+            workerRank: s.workerRank,
+            primarySpecialty: s.primarySpecialty,
+            specialties: s.specialties,
+          )
+        else
+          s,
+    ].where((s) => s.totalCount > 0).toList();
+    final totals = state.workCostPeriodTotals;
+    state = state.copyWith(
+      workCostSummaries: summaries,
+      workCostPeriodTotals: totals == null
+          ? null
+          : WorkCostPeriodTotals(
+              totalAmount:
+                  (totals.totalAmount - removed.price).clamp(0, 1 << 30),
+              unpaidAmount: !removed.wcomplete
+                  ? (totals.unpaidAmount - removed.price).clamp(0, 1 << 30)
+                  : totals.unpaidAmount,
+              paidAmount: removed.wcomplete
+                  ? (totals.paidAmount - removed.price).clamp(0, 1 << 30)
+                  : totals.paidAmount,
+              itemCount: (totals.itemCount - 1).clamp(0, 1 << 30),
+              workerCount: summaries.length,
+            ),
+    );
   }
 
   Future<int?> unassignSameDayPlace({
@@ -1531,7 +1654,7 @@ class WorkerViewModel extends Notifier<WorkerState> {
       return List<HumanModel>.from(_browseWorkersCache!);
     }
     final list = await _humanUseCase.fetchAllWorkers(
-      ListQuery(hdelete: 0, q: q.isEmpty ? null : q),
+      ListQuery(hdelete: false, q: q.isEmpty ? null : q),
     );
     if (q.isEmpty) {
       _browseWorkersCache = list;
@@ -1903,7 +2026,7 @@ class WorkerViewModel extends Notifier<WorkerState> {
         hname: hname,
         hnumber: hnumber,
         hstar: 0,
-        hdelete: 0,
+        hdelete: false,
       ),
     );
     worker = await ref
@@ -1964,7 +2087,7 @@ class WorkerViewModel extends Notifier<WorkerState> {
         onPressed: () async {
           try {
             for (final wid in targets) {
-              await _workCostUseCase.toggleWorkCostCompletionStatus(1, wid);
+              await _workCostUseCase.toggleWorkCostCompletionStatus(true, wid);
             }
           } catch (_) {
             if (dialogCtx.mounted) {
@@ -2325,7 +2448,7 @@ class WorkerViewModel extends Notifier<WorkerState> {
         ? () {
             final cached = state.workCostItemsByHuman[uniqueHuman]!;
             if (filter == CompleteState.incomplete) {
-              return cached.where((e) => e.wcomplete == 0).toList();
+              return cached.where((e) => !e.wcomplete).toList();
             }
             return List<TotalWorkCostModel>.from(cached);
           }()
@@ -2386,10 +2509,10 @@ class WorkerViewModel extends Notifier<WorkerState> {
     final totalPrice = filteredList.fold<int>(0, (s, i) => s + i.price);
     final incompletePrice = filteredList.fold<int>(
       0,
-      (s, i) => i.wcomplete == 0 ? s + i.price : s,
+      (s, i) => !i.wcomplete ? s + i.price : s,
     );
-    final incompleteCount = filteredList.where((e) => e.wcomplete == 0).length;
-    final completeCount = filteredList.where((e) => e.wcomplete == 1).length;
+    final incompleteCount = filteredList.where((e) => !e.wcomplete).length;
+    final completeCount = filteredList.where((e) => e.wcomplete).length;
     final row = filteredList.first;
     final human = mergeHumanForWorkCostDisplay(
       hid: hid,

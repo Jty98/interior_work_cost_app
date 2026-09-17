@@ -196,7 +196,7 @@ class _OperatorSettingsScreenState
                           style: TextStyle(fontSize: context.rs(14)),
                         ),
                         subtitle: Text(
-                          '회원/비회원 인력 등록 및 정보 수정',
+                          '회원/비회원 정보 · 평가 · 메모',
                           style: TextStyle(fontSize: context.rs(12)),
                         ),
                         trailing: Icon(
@@ -204,33 +204,6 @@ class _OperatorSettingsScreenState
                           size: context.rsi(20),
                         ),
                         onTap: () => context.push('/work/human'),
-                      ),
-                      Divider(
-                        height: 1,
-                        indent: context.rsi(48),
-                        color: colorScheme.outlineVariant,
-                      ),
-                      ListTile(
-                        dense: true,
-                        leading: Icon(
-                          Icons.rate_review_outlined,
-                          color: colorScheme.primary,
-                          size: context.rsi(22),
-                        ),
-                        title: Text(
-                          '작업자 평가/메모',
-                          style: TextStyle(fontSize: context.rs(14)),
-                        ),
-                        subtitle: Text(
-                          '작업자별 평가 및 메모 관리',
-                          style: TextStyle(fontSize: context.rs(12)),
-                        ),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          size: context.rsi(20),
-                        ),
-                        onTap: () =>
-                            context.push('/dashboard/worker-mgmt/memos'),
                       ),
                       Divider(
                         height: 1,

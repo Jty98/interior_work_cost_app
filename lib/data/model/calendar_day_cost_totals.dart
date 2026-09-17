@@ -42,7 +42,7 @@ class CalendarDayCostTotals {
     for (final e in items) {
       if (e.category == 'w') {
         work += e.price;
-        if (e.wcomplete == 0) unpaid += e.price;
+        if (e.wcomplete == false) unpaid += e.price;
       } else {
         material += e.price;
       }

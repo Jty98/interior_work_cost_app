@@ -28,7 +28,7 @@ class WorkCostRepositoryImpl implements WorkCostRepository {
   Future<List<TotalWorkCostModel>> getWorkCostsByDateRange(
     DateTime startDate,
     DateTime endDate, {
-    int? wcomplete,
+    bool? wcomplete,
     int? hid,
     int? pid,
   }) async {
@@ -71,7 +71,7 @@ class WorkCostRepositoryImpl implements WorkCostRepository {
     for (final w in wcs) {
       final h = hMap[w.whid];
       final p = pMap[w.wpid];
-      if (h == null || p == null || h.hdelete != 0) continue;
+      if (h == null || p == null || h.hdelete) continue;
       final dateKey = normalizeToIsoDateString(w.wdate);
       groups.putIfAbsent(personWorkDayKey(w.whid, dateKey), () => []).add(w);
       addSameDayPlace(
@@ -342,8 +342,8 @@ class WorkCostRepositoryImpl implements WorkCostRepository {
   }
 
   @override
-  Future<void> toggleWorkCostCompletionStatus(int wcomplete, int wid) async {
-    final next = wcomplete == 1 ? 0 : 1;
+  Future<void> toggleWorkCostCompletionStatus(bool wcomplete, int wid) async {
+    final next = !wcomplete;
     try {
       await _remote.workCostCompletePatch(wid, next);
       return;
@@ -359,7 +359,8 @@ class WorkCostRepositoryImpl implements WorkCostRepository {
   Future<void> updateWorkCostsToComplete(List<int> widList) async {
     await Future.wait(
       widList.map(
-        (wid) => _remote.workCostPatch(wid, <String, dynamic>{'wcomplete': 1}),
+        (wid) =>
+            _remote.workCostPatch(wid, <String, dynamic>{'wcomplete': true}),
       ),
     );
   }
@@ -433,7 +434,7 @@ class WorkCostRepositoryImpl implements WorkCostRepository {
       'whid': hid,
       'wdate': wd,
       'wprice': wprice,
-      'wcomplete': 0,
+      'wcomplete': false,
       'wrole': role,
     });
   }
@@ -536,7 +537,7 @@ class WorkCostRepositoryImpl implements WorkCostRepository {
       final pwds = entry.value;
       final hid = pwds.first.hid;
       final h = hMap[hid];
-      if (h == null || h.hdelete != 0) continue;
+      if (h == null || h.hdelete) continue;
       final dateKey = normalizeToIsoDateString(pwds.first.workdate);
       final places = <SameDayPlaceRef>[];
       final seenPid = <int>{};

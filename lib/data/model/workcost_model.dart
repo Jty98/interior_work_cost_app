@@ -1,10 +1,12 @@
+import 'package:w0001/data/model/remote/super_admin_json.dart';
+
 class WorkCostModel {
   final String? hname;
   final String? pname;
   final int? whid;
   final int? wid;
   final String wdate;
-  final int wcomplete;
+  final bool wcomplete;
   final int wprice;
   final int wpid;
 
@@ -28,8 +30,8 @@ class WorkCostModel {
         hname = '',
         wid = res['wid'],
         whid = res['whid'],
-        wcomplete = res['wcomplete'],
-        wdate = res['wdate'],
+        wcomplete = saBool(res['wcomplete']) ?? false,
+        wdate = saDateYmdOrEmpty(res['wdate']),
         wprice = res['wprice'],
         wpid = res['wpid'],
         wrole = res['wrole'] as String? ?? '';
@@ -39,7 +41,7 @@ class WorkCostModel {
     String? pname,
     int? whid,
     int? wid,
-    int? wcomplete,
+    bool? wcomplete,
     String? wdate,
     int? wprice,
     int? wpid,
@@ -62,7 +64,7 @@ class WorkCostModel {
 class WorkCost2Model {
   final String wdate;
   final int wprice;
-  final int wcomplete;
+  final bool wcomplete;
   final String pname;
 
   WorkCost2Model(
@@ -72,8 +74,8 @@ class WorkCost2Model {
       required this.wcomplete});
 
   WorkCost2Model.fromMap(Map<String, dynamic> res)
-      : wdate = res['wdate'],
-        wprice = res['wprice'],
-        wcomplete = res['wcomplete'],
-        pname = res['pname'];
+      : wdate = saDateYmdOrEmpty(res['wdate']),
+        wprice = saInt(res['wprice']) ?? 0,
+        wcomplete = saBool(res['wcomplete']) ?? false,
+        pname = res['pname'] as String? ?? '';
 }

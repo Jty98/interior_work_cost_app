@@ -13,6 +13,7 @@ import 'package:w0001/ui/screen/5_place/widgets/place_document_pdf_page.dart';
 import 'package:w0001/ui/screen/5_place/widgets/place_document_viewer_route.dart';
 import 'package:w0001/util/place_photo/place_document_classify.dart';
 import 'package:w0001/util/place_photo/place_document_file_open.dart';
+import 'package:w0001/util/place_photo/place_document_url_debug.dart';
 import 'package:w0001/util/place_photo/place_photo_original_api.dart';
 
 BuildContext? _documentHostContext([BuildContext? fallback]) {
@@ -76,6 +77,8 @@ Future<void> openPlacePhotoOriginalDocument(
   final host = _documentHostContext(context);
   if (host == null) return;
 
+  placeDocUrlDebugView(action: 'open-document', entry: entry);
+
   if (!entry.canFetchOriginalViaApi) {
     ScaffoldMessenger.of(host).showSnackBar(
       const SnackBar(content: Text('서버에 등록된 문서만 열 수 있습니다.')),
@@ -128,6 +131,11 @@ Future<void> openPlacePhotoOriginalDocument(
       contentType: payload.contentType,
     );
 
+    placeDocUrlDebugLog(
+      'open-document resolved kind=${kind.name} name=$name '
+      'content-type=${payload.contentType ?? '-'} bytes=${payload.bytes.length}',
+    );
+
     switch (kind) {
       case PlaceDocumentKind.pdf:
         await _pushPlaceDocumentPage<void>(
@@ -175,6 +183,7 @@ Future<void> openPlacePhotoOriginalDocument(
         return;
     }
   } catch (e) {
+    placeDocUrlDebugLog('open-document FAIL phid=${entry.phid} error=$e');
     if (rootNav.mounted && rootNav.canPop()) {
       rootNav.pop();
     }

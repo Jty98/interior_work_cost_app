@@ -1,5 +1,6 @@
 /// Human Table Default Model
 import 'package:w0001/data/model/auth_models.dart';
+import 'package:w0001/data/model/remote/super_admin_json.dart';
 import 'package:w0001/util/career_input.dart';
 import 'package:w0001/util/human_work_assignability.dart';
 
@@ -45,7 +46,7 @@ class HumanModel {
   final UserApprovalStatus linkedUserApprovalStatus;
 
   int hstar;
-  int hdelete;
+  bool hdelete;
 
   HumanModel({
     this.hid,
@@ -72,9 +73,9 @@ class HumanModel {
   HumanModel.fromMap(Map<String, dynamic> res)
       : hid = res['hid'],
         uid = res['uid'] as String? ?? res['user_uid'] as String?,
-        hname = res['hname'],
-        hnumber = res['hnumber'],
-        hmemo = res['hmemo'],
+        hname = res['hname'] as String? ?? '',
+        hnumber = humanNumberFromApiMap(res),
+        hmemo = res['hmemo'] as String?,
         hdailyWage = (res['hdailyWage'] as int?) ?? 0,
         hdefaultRole = (res['hdefaultRole'] as String?) ?? '',
         primarySpecialty = res['primarySpecialty'] as String?,
@@ -91,8 +92,8 @@ class HumanModel {
         linkedPhone = res['linked_phone'] as String?,
         linkedUserIsActive = parseLinkedUserAccountFromMap(res).isActive,
         linkedUserApprovalStatus = parseLinkedUserAccountFromMap(res).approval,
-        hstar = res['hstar'],
-        hdelete = res['hdelete'];
+        hstar = saInt(res['hstar']) ?? 0,
+        hdelete = saBool(res['hdelete']) ?? false;
 }
 
 /// 앱 회원가입 계정과 연결된 인력 — 인력관리에서 삭제 불가(회원관리에서 처리).

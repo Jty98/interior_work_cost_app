@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:w0001/data/datasources/remote/http_client.dart';
 import 'package:w0001/util/api_endpoint.dart';
+import 'package:w0001/util/place_photo/place_document_url_debug.dart';
 
 /// `GET /place-photos/{phid}/original-file` 로 디스크 원본 바이트.
 ///
@@ -15,10 +16,21 @@ Future<PlacePhotoOriginalPayload> fetchPlacePhotoOriginalFile(
     throw ArgumentError.value(phid, 'phid', '유효한 phid 가 아닙니다.');
   }
   final dio = AppHttpClient.I.raw;
+  final path = ApiEndpoint.placePhotosOriginalFile(phid);
+  final query = inline ? <String, dynamic>{'inline': 'true'} : null;
+  var requestUri = Uri.parse(
+    dio.options.baseUrl.isEmpty ? path : '${dio.options.baseUrl}$path',
+  );
+  if (query != null) {
+    requestUri = requestUri.replace(
+      queryParameters: query.map((k, v) => MapEntry(k, '$v')),
+    );
+  }
+  placeDocUrlDebugOriginalFetchStart(phid: phid, requestUri: requestUri);
   try {
     final res = await dio.get<dynamic>(
-      ApiEndpoint.placePhotosOriginalFile(phid),
-      queryParameters: inline ? <String, dynamic>{'inline': 'true'} : null,
+      path,
+      queryParameters: query,
       options: Options(
         responseType: ResponseType.bytes,
         followRedirects: true,
@@ -38,12 +50,29 @@ Future<PlacePhotoOriginalPayload> fetchPlacePhotoOriginalFile(
     final filenameHint = disposition != null
         ? filenameFromContentDisposition(disposition)
         : null;
+    placeDocUrlDebugOriginalFetchOk(
+      phid: phid,
+      requestUri: res.requestOptions.uri,
+      realUri: res.realUri,
+      statusCode: res.statusCode,
+      contentType: contentType,
+      byteLength: bytes.length,
+      redirectLocations: [
+        for (final r in res.redirects) r.location,
+      ],
+    );
     return PlacePhotoOriginalPayload(
       bytes: bytes,
       filenameSuggestion: filenameHint,
       contentType: contentType,
     );
   } on DioException catch (e) {
+    placeDocUrlDebugOriginalFetchFail(
+      phid: phid,
+      requestUri: e.requestOptions.uri,
+      statusCode: e.response?.statusCode,
+      error: e.error ?? e,
+    );
     throw e.error ?? e;
   }
 }

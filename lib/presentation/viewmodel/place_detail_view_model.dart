@@ -252,6 +252,16 @@ class PlaceDetailViewModel extends Notifier<PlaceDetailState> {
   bool _initialized = false;
   int _photoFetchToken = 0;
   Future<void>? _loadMorePhotosInFlight;
+  final _removedCostKeys = <String>{};
+
+  String _costKey(String category, int id) => '$category:$id';
+
+  List<TotalCostModel> _withoutRemovedCosts(List<TotalCostModel> list) {
+    if (_removedCostKeys.isEmpty) return list;
+    return list
+        .where((e) => !_removedCostKeys.contains(_costKey(e.category, e.id)))
+        .toList(growable: false);
+  }
 
   // 수익(추가/수정) TextEditingController는 [PlaceRevenueScreen] State에서 수명 관리(Provider와 분리)
   final TextEditingController mNameController = TextEditingController();
@@ -446,11 +456,12 @@ class PlaceDetailViewModel extends Notifier<PlaceDetailState> {
         return rangeFilterList;
       case FilterType.work:
         return rangeFilterList.where((e) => e.category == 'w').toList()
-          ..sort((a, b) => a.wcomplete.compareTo(b.wcomplete));
+          ..sort((a, b) => (a.wcomplete == true ? 1 : 0)
+              .compareTo(b.wcomplete == true ? 1 : 0));
       case FilterType.material:
         return rangeFilterList.where((e) => e.category != 'w').toList();
       case FilterType.notPay:
-        return rangeFilterList.where((e) => e.wcomplete == 0).toList();
+        return rangeFilterList.where((e) => e.wcomplete == false).toList();
       default:
         return rangeFilterList
             .where((e) => e.category == state.selectedFilterType.category)
@@ -533,14 +544,18 @@ class PlaceDetailViewModel extends Notifier<PlaceDetailState> {
         from: r.start,
         to: r.end,
       );
+      _removedCostKeys.removeWhere(
+        (k) => !list.any((e) => _costKey(e.category, e.id) == k),
+      );
+      final visible = _withoutRemovedCosts(list);
 
       // ✅ 캐시에 저장
       final updatedCache =
           Map<String, List<TotalCostModel>>.from(state.costCache);
-      updatedCache[cacheKey] = list;
+      updatedCache[cacheKey] = visible;
 
       state = state.copyWith(
-        totalCostList: list,
+        totalCostList: visible,
         isLoading: false,
         costCache: updatedCache,
       );
@@ -996,12 +1011,19 @@ class PlaceDetailViewModel extends Notifier<PlaceDetailState> {
   }
 
   Future<void> deleteCost(String category, int id) async {
-    if (category == 'w') {
-      await _workCostUseCase.deleteWorkCost(id);
-    } else {
-      await _materialCostUseCase.deleteMaterialCost(id);
-    }
     _removeCostFromState(id: id, category: category);
+    try {
+      if (category == 'w') {
+        await _workCostUseCase.deleteWorkCost(id);
+      } else {
+        await _materialCostUseCase.deleteMaterialCost(id);
+      }
+    } catch (e) {
+      if (httpErrorIsNotFound(e)) return;
+      _removedCostKeys.remove(_costKey(category, id));
+      await fetchTotalCostFromPlace(silent: true, forceRefresh: true);
+      rethrow;
+    }
   }
 
   /// 인건비와 같은 날·현장·인력의 작업 투입(place-work-days) 연결 여부.
@@ -1023,8 +1045,15 @@ class PlaceDetailViewModel extends Notifier<PlaceDetailState> {
     required int wid,
     int? pwdid,
   }) async {
-    await _workCostUseCase.deleteWorkCostLinked(wid: wid, pwdid: pwdid);
     _removeCostFromState(id: wid, category: 'w');
+    try {
+      await _workCostUseCase.deleteWorkCostLinked(wid: wid, pwdid: pwdid);
+    } catch (e) {
+      if (httpErrorIsNotFound(e)) return;
+      _removedCostKeys.remove(_costKey('w', wid));
+      await fetchTotalCostFromPlace(silent: true, forceRefresh: true);
+      rethrow;
+    }
   }
 
   Future<void> unassignSameDayPlaceFromWorkCost(TotalCostModel item) async {
@@ -1111,9 +1140,9 @@ class PlaceDetailViewModel extends Notifier<PlaceDetailState> {
     }
   }
 
-  Future<void> updateWComplete(int wcomplete, int id) async {
+  Future<void> updateWComplete(bool wcomplete, int id) async {
     await _workCostUseCase.toggleWorkCostCompletionStatus(wcomplete, id);
-    final nextComplete = wcomplete == 1 ? 0 : 1;
+    final nextComplete = !wcomplete;
     final nowIso = DateTime.now().toIso8601String();
     final current = _findCostById(category: 'w', id: id);
     if (current != null) {
@@ -1127,8 +1156,7 @@ class PlaceDetailViewModel extends Notifier<PlaceDetailState> {
           category: current.category,
           id: current.id,
           wcomplete: nextComplete,
-          wcompletedAt:
-              nextComplete == 1 ? (current.wcompletedAt ?? nowIso) : null,
+          wcompletedAt: nextComplete ? (current.wcompletedAt ?? nowIso) : null,
           whid: current.whid,
           wpid: current.wpid,
           workrole: current.workrole,
@@ -1173,9 +1201,8 @@ class PlaceDetailViewModel extends Notifier<PlaceDetailState> {
     required int id,
     required String category,
   }) {
-    final updatedList = state.totalCostList
-        .where((e) => !(e.id == id && e.category == category))
-        .toList(growable: false);
+    _removedCostKeys.add(_costKey(category, id));
+    final updatedList = _withoutRemovedCosts(state.totalCostList);
     final updatedCache = <String, List<TotalCostModel>>{};
     for (final entry in state.costCache.entries) {
       updatedCache[entry.key] = entry.value

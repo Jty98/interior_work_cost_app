@@ -24,7 +24,7 @@ class HumanWorkDetailState {
   bool get isIncomplete => completeState == CompleteState.incomplete;
 
   List<WorkCost2Model> get incompleteWorkCostList =>
-      workCostList.where((e) => e.wcomplete == 0).toList();
+      workCostList.where((e) => !e.wcomplete).toList();
 
   List<WorkCost2Model> get filteredWorkCostList =>
       isIncomplete ? incompleteWorkCostList : workCostList;

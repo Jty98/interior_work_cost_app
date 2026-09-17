@@ -218,7 +218,7 @@ final class SuperAdminRemoteApi {
       workCosts.create(body);
   Future<WorkCostRead> workCostPatch(int wid, Map<String, dynamic> body) =>
       workCosts.patch(wid, body);
-  Future<void> workCostCompletePatch(int wid, int wcomplete) =>
+  Future<void> workCostCompletePatch(int wid, bool wcomplete) =>
       workCosts.patchComplete(wid, wcomplete);
   Future<void> workCostDelete(int wid) => workCosts.delete(wid);
 

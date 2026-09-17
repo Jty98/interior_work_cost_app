@@ -47,7 +47,7 @@ final class WorkCostsRemoteApi {
   ///
   /// 서버 응답은 `wid/wcomplete/updated_at/wcompleted_at`만 내려올 수 있어
   /// 목록 모델 파싱 없이 성공 여부만 확인합니다.
-  Future<void> patchComplete(int wid, int wcomplete) async {
+  Future<void> patchComplete(int wid, bool wcomplete) async {
     await _http.patch<dynamic>(
       ApiEndpoint.workCostsWidComplete(wid),
       data: <String, dynamic>{'wcomplete': wcomplete},
@@ -55,7 +55,12 @@ final class WorkCostsRemoteApi {
   }
 
   Future<void> delete(int wid) async {
-    await _http.delete<dynamic>(ApiEndpoint.workCostsWid(wid));
+    try {
+      await _http.delete<dynamic>(ApiEndpoint.workCostsWid(wid));
+    } catch (e) {
+      if (httpErrorIsNotFound(e)) return;
+      rethrow;
+    }
   }
 
   /// 기간·필터 집계. 서버 미구현(404)이면 null.

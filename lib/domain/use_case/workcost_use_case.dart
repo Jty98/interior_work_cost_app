@@ -15,7 +15,7 @@ class WorkCostUseCase {
   Future<List<TotalWorkCostModel>> getWorkCostsByDateRange(
     DateTime startDate,
     DateTime endDate, {
-    int? wcomplete,
+    bool? wcomplete,
     int? hid,
     int? pid,
   }) {
@@ -76,7 +76,7 @@ class WorkCostUseCase {
     return _repository.updateWorkCostItem(workCost);
   }
 
-  Future<void> toggleWorkCostCompletionStatus(int wcomplete, int wid) {
+  Future<void> toggleWorkCostCompletionStatus(bool wcomplete, int wid) {
     return _repository.toggleWorkCostCompletionStatus(wcomplete, wid);
   }
 

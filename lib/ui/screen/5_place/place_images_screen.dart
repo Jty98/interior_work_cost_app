@@ -18,6 +18,7 @@ import 'package:w0001/ui/widget/app_refresh_indicator.dart';
 import 'package:w0001/ui/screen/5_place/widgets/place_photo_group_meta_dialog.dart';
 import 'package:w0001/ui/screen/5_place/widgets/place_photo_gallery_sheet.dart';
 import 'package:w0001/util/place_photo/place_document_classify.dart';
+import 'package:w0001/util/place_photo/place_document_url_debug.dart';
 import 'package:w0001/util/place_photo/share_place_photo_originals.dart';
 import 'package:w0001/ui/widget/delete_dialog.dart';
 import 'package:w0001/ui/widget/paged_list_footer.dart';
@@ -766,8 +767,21 @@ class _PlaceImagesScreenState extends ConsumerState<PlaceImagesScreen> {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () {
-            if (_tryOpenDocumentDirectlyFromWorkList(context, me, group))
+            if (group.photos.isNotEmpty) {
+              placeDocUrlDebugView(
+                action: 'tap-work-card',
+                entry: group.photos.first,
+                photoType: _currentPhotoType,
+                pgid: group.pgid,
+              );
+            } else {
+              placeDocUrlDebugLog(
+                'tap-work-card empty pgid=${group.pgid} type=$_currentPhotoType',
+              );
+            }
+            if (_tryOpenDocumentDirectlyFromWorkList(context, me, group)) {
               return;
+            }
             showPlacePhotoGroupGallerySheet(
               context,
               group,

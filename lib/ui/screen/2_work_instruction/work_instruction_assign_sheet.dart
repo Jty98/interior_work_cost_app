@@ -34,7 +34,10 @@ import 'package:w0001/util/responsive_layout.dart';
 import 'package:w0001/util/worker_skills_display.dart';
 
 export 'package:w0001/ui/screen/2_work_instruction/work_instruction_compose_page.dart'
-    show WorkInstructionAssignResult;
+    show
+        WorkInstructionAssignResult,
+        workInstructionScopeLabel,
+        showWorkInstructionComposePage;
 
 Future<WorkInstructionAssignResult?> showWorkInstructionAssignSheet({
   required BuildContext context,
@@ -43,19 +46,29 @@ Future<WorkInstructionAssignResult?> showWorkInstructionAssignSheet({
   ProcessScheduleTask? task,
   bool startAtInstruction = false,
   List<HumanModel> initialWorkers = const [],
+  List<PlaceWorkDayRead> allWorkRows = const [],
+  List<DateTime> persistDates = const [],
+  List<ProcessScheduleTask> processTasks = const [],
 }) {
   final day = DateTime(workDate.year, workDate.month, workDate.day);
   if (startAtInstruction) {
     return showWorkInstructionComposePage(
       context: context,
       place: place,
-      startDate: day,
-      endDate: day,
+      startDate: persistDates.isEmpty
+          ? day
+          : persistDates.reduce((a, b) => a.isBefore(b) ? a : b),
+      endDate: persistDates.isEmpty
+          ? day
+          : persistDates.reduce((a, b) => a.isAfter(b) ? a : b),
       task: task,
       workers: initialWorkers,
       sitePeople: initialWorkers,
+      allWorkRows: allWorkRows,
       instructionOnly: true,
       scopeSite: task == null,
+      persistDates: persistDates,
+      processTasks: processTasks,
     );
   }
   return showModalBottomSheet<WorkInstructionAssignResult>(
@@ -105,6 +118,7 @@ class _WorkInstructionAssignSheetState
   List<HumanModel> _allWorkersCache = const [];
   final _selected = <int, HumanModel>{};
   final _sitePeople = <int, HumanModel>{};
+  final _seedAssignedHids = <int>{};
   List<PlaceWorkDayRead> _allWorkRows = const [];
   Timer? _searchDebounce;
   String? _specialtyFilter;
@@ -151,6 +165,33 @@ class _WorkInstructionAssignSheetState
 
   String get _dateLabel => formatMonthDayRange(_startDate, _endDate);
 
+  /// 선택 기간의 모든 날짜에 이 현장 투입이 이미 있는 인력.
+  Set<int> get _hidsAlreadyOnSiteForRange {
+    final keys = {for (final d in _workDates) formatDateTimeToIsoDate(d)};
+    if (keys.isEmpty) return {};
+    final daysByHid = <int, Set<String>>{};
+    for (final r in _allWorkRows) {
+      if (r.pid != _pid) continue;
+      final k = normalizePlaceWorkDateKey(r.workdate);
+      if (!keys.contains(k)) continue;
+      (daysByHid[r.hid] ??= {}).add(k);
+    }
+    return {
+      if (_allWorkRows.isEmpty) ..._seedAssignedHids,
+      for (final e in daysByHid.entries)
+        if (e.value.length >= keys.length) e.key,
+    };
+  }
+
+  int get _newSelectedCount {
+    final already = _hidsAlreadyOnSiteForRange;
+    var n = 0;
+    for (final hid in _selected.keys) {
+      if (!already.contains(hid)) n++;
+    }
+    return n;
+  }
+
   bool _canAssign(HumanModel h) => humanCanBeAssignedToWork(
         h,
         blockedMemberUids: _blockedMemberUids,
@@ -180,6 +221,7 @@ class _WorkInstructionAssignSheetState
       if (hid == null || hid <= 0) continue;
       _selected[hid] = h;
       _sitePeople[hid] = h;
+      _seedAssignedHids.add(hid);
     }
     _searchFocus.addListener(() {
       if (mounted) setState(() {});
@@ -203,11 +245,11 @@ class _WorkInstructionAssignSheetState
       final recentWorkers = await uc.getPlaceRecentWorkers(_pid, limit: 80);
       List<HumanModel> allWorkers = const [];
       try {
-        allWorkers = await uc.fetchAllWorkers(const ListQuery(hdelete: 0));
+        allWorkers = await uc.fetchAllWorkers(const ListQuery(hdelete: false));
       } catch (_) {
         try {
           allWorkers = (await uc.fetchWorkersPage(
-            const ListQuery(hdelete: 0, limit: 80),
+            const ListQuery(hdelete: false, limit: 80),
           ))
               .items;
         } catch (_) {}
@@ -247,16 +289,29 @@ class _WorkInstructionAssignSheetState
       }
       if (!mounted) return;
       setState(() {
+        _allWorkRows = rows;
+        _allWorkersCache = allWorkers;
+        _blockedMemberUids = blocked;
+        final byHid = <int, HumanModel>{};
+        for (final h in [
+          ...assigned,
+          ...recentWorkers,
+          ...siteHistory,
+          ...allWorkers,
+          ..._selected.values,
+        ]) {
+          final hid = h.hid;
+          if (hid == null || hid <= 0 || h.hdelete) continue;
+          byHid[hid] = h;
+        }
+        for (final hid in assignedHids) {
+          final h = byHid[hid];
+          if (h == null) continue;
+          _sitePeople[hid] = h;
+          _selected[hid] = h;
+        }
         _siteRecent = _merge(recentWorkers, siteHistory);
         _candidates = _siteRecent;
-        _allWorkersCache = allWorkers;
-        for (final h in assigned) {
-          final hid = h.hid;
-          if (hid == null) continue;
-          _sitePeople[hid] = h;
-        }
-        _allWorkRows = rows;
-        _blockedMemberUids = blocked;
         _loading = false;
       });
     } catch (_) {
@@ -269,7 +324,7 @@ class _WorkInstructionAssignSheetState
     final map = <int, HumanModel>{};
     for (final h in [..._selected.values, ...a, ...b]) {
       final hid = h.hid;
-      if (hid == null || hid <= 0 || h.hdelete != 0) continue;
+      if (hid == null || hid <= 0 || h.hdelete) continue;
       map[hid] = h;
     }
     final out = map.values.toList(growable: false)
@@ -401,9 +456,14 @@ class _WorkInstructionAssignSheetState
 
   Future<void> _submit() async {
     if (_saving) return;
-    if (_selected.isEmpty) return;
+    if (_newSelectedCount <= 0) return;
 
-    final conflicts = _conflictsFor(_selected.keys);
+    final already = _hidsAlreadyOnSiteForRange;
+    final newHids = [
+      for (final hid in _selected.keys)
+        if (!already.contains(hid)) hid,
+    ];
+    final conflicts = _conflictsFor(newHids);
     if (conflicts.isNotEmpty) {
       final choice = await showCrossPlaceWorkDayConflictDialog(
         context,
@@ -416,7 +476,11 @@ class _WorkInstructionAssignSheetState
 
     setState(() => _saving = true);
     try {
-      final workers = _selected.values.toList(growable: false);
+      final workers = [
+        for (final h in _selected.values)
+          if (h.hid != null && !already.contains(h.hid)) h,
+      ];
+      if (workers.isEmpty) return;
       final roles = <int, String>{
         for (final h in workers)
           if (h.hid != null)
@@ -641,6 +705,14 @@ class _WorkInstructionAssignSheetState
                                 ),
                         ),
                         SizedBox(width: context.rsi(4)),
+                        Text(
+                          '날짜 지정',
+                          style: tt.labelSmall?.copyWith(
+                            color: cs.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(width: context.rsi(2)),
                         Icon(
                           Icons.calendar_month_rounded,
                           size: context.rsi(16),
@@ -679,18 +751,18 @@ class _WorkInstructionAssignSheetState
                 onPressed: _saving || _selected.isEmpty
                     ? null
                     : () => unawaited(_openCompose()),
-                child: const Text('작업지시'),
+                child: const Text('작업설명'),
               ),
             ),
             SizedBox(width: context.rsi(8)),
             Expanded(
               flex: 2,
               child: FilledButton(
-                onPressed: _saving || _selected.isEmpty
+                onPressed: _saving || _newSelectedCount <= 0
                     ? null
                     : () => unawaited(_submit()),
                 child: Text(
-                  _saving ? '투입 중' : '${_selected.length}명 바로 투입',
+                  _saving ? '투입 중' : '${_newSelectedCount}명 바로 투입',
                 ),
               ),
             ),
@@ -702,6 +774,10 @@ class _WorkInstructionAssignSheetState
 
   Widget _selectedChips(BuildContext context) {
     if (_selected.isEmpty) return const SizedBox.shrink();
+    final nameCounts = <String, int>{};
+    for (final h in [..._selected.values, ..._candidates]) {
+      nameCounts[h.hname] = (nameCounts[h.hname] ?? 0) + 1;
+    }
     return Wrap(
       spacing: 6,
       runSpacing: 6,
@@ -709,11 +785,29 @@ class _WorkInstructionAssignSheetState
         for (final h in _selected.values)
           InputChip(
             visualDensity: VisualDensity.compact,
-            label: Text(h.hname),
+            label: Text(
+              _workerChipLabel(h, (nameCounts[h.hname] ?? 0) > 1),
+            ),
             onDeleted: () => _toggle(h),
           ),
       ],
     );
+  }
+
+  String _workerChipLabel(HumanModel h, bool disambiguate) {
+    if (!disambiguate) return h.hname;
+    final extra = _roleLabels(h).join(' · ');
+    if (extra.isEmpty) return h.hname;
+    return '${h.hname} · $extra';
+  }
+
+  List<String> _roleLabels(HumanModel h) {
+    final rank = resolveHumanSiteRank(h)?.trim() ?? '';
+    final skill = humanListPrimarySpecialtyLabel(h)?.trim() ?? '';
+    return [
+      if (rank.isNotEmpty) rank,
+      if (skill.isNotEmpty && skill != rank) skill,
+    ];
   }
 
   Widget _specialtyBar(BuildContext context) {
@@ -849,6 +943,10 @@ class _WorkInstructionAssignSheetState
     final checked = hid != null && _selected.containsKey(hid);
     final rank = resolveHumanSiteRank(h);
     final skill = humanListPrimarySpecialtyLabel(h);
+    final roleBadge = (rank != null && rank.isNotEmpty)
+        ? rank
+        : (skill != null && skill.isNotEmpty ? skill : null);
+    final extraSkill = skill != null && skill.isNotEmpty && skill != roleBadge;
     final conflict = hid == null ? null : _conflictsFor([hid]).firstOrNull;
     final assignable = _canAssign(h);
     return Padding(
@@ -892,6 +990,25 @@ class _WorkInstructionAssignSheetState
                               ),
                             ),
                           ),
+                          if (roleBadge != null) ...[
+                            SizedBox(width: context.rsi(6)),
+                            _statusChip(
+                              context,
+                              roleBadge,
+                              cs.secondaryContainer,
+                              cs.onSecondaryContainer,
+                            ),
+                          ],
+                          if (hid != null &&
+                              _hidsAlreadyOnSiteForRange.contains(hid)) ...[
+                            SizedBox(width: context.rsi(6)),
+                            _statusChip(
+                              context,
+                              '당일 투입',
+                              cs.primaryContainer,
+                              cs.onPrimaryContainer,
+                            ),
+                          ],
                           if (!assignable) ...[
                             SizedBox(width: context.rsi(6)),
                             _statusChip(
@@ -911,10 +1028,9 @@ class _WorkInstructionAssignSheetState
                       SizedBox(height: context.rsi(2)),
                       Text(
                         [
-                          if (rank != null && rank.isNotEmpty) rank,
-                          if (skill != null && skill.isNotEmpty) skill,
+                          if (extraSkill) skill!,
                           getPrice(price: h.hdailyWage),
-                        ].join('  '),
+                        ].join(' · '),
                         style: tt.labelSmall?.copyWith(
                           color: cs.onSurfaceVariant,
                         ),

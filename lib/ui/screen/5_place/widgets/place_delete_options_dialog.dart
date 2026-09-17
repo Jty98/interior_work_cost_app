@@ -10,6 +10,8 @@ Future<void> showPlaceDeleteOptionsDialog({
   required String placeName,
   required Future<void> Function({required bool permanent}) onDelete,
   bool permanentOnly = false,
+  bool permanentEnabled = true,
+  String? permanentDisabledReason,
 }) {
   return showDialog<void>(
     context: context,
@@ -93,7 +95,7 @@ Future<void> showPlaceDeleteOptionsDialog({
                       SizedBox(height: context.rsi(8)),
                     ],
                     OutlinedButton(
-                      onPressed: busy
+                      onPressed: (busy || !permanentEnabled)
                           ? null
                           : () async {
                               final ok = await showDialog<bool>(
@@ -129,6 +131,18 @@ Future<void> showPlaceDeleteOptionsDialog({
                       ),
                       child: const Text('영구 삭제'),
                     ),
+                    if (!permanentEnabled)
+                      Padding(
+                        padding: EdgeInsets.only(top: context.rsi(8)),
+                        child: Text(
+                          permanentDisabledReason ??
+                              '연관 데이터가 남아 있어 앱에서 영구 삭제를 막았습니다.',
+                          style: tt.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
                     TextButton(
                       onPressed: busy ? null : () => Navigator.of(dialogCtx).pop(),
                       child: Text(

@@ -82,14 +82,13 @@ void main() async {
   final kakaoNativeKey = dotenv.env['kakao_native_app_key']?.trim() ?? '';
   final sdkNativeKey = kakaoNativeKey.isNotEmpty ? kakaoNativeKey : kakaoJsKey;
   KakaoSdk.init(nativeAppKey: sdkNativeKey);
-  final rawBaseUrl = dotenv.env['base_url']?.trim() ?? '';
-  String? kakaoWebViewBaseUrl;
-  if (rawBaseUrl.isNotEmpty) {
-    final parsed = Uri.tryParse(rawBaseUrl);
-    if (parsed != null && parsed.hasScheme && parsed.hasAuthority) {
-      kakaoWebViewBaseUrl = parsed.origin;
-    }
-  }
+  // Kakao Map JS SDK는 WebView 문서 origin을 사이트 도메인과 대조한다.
+  // API 서버 주소(AWS 포함)를 넣으면 콘솔에 등록되지 않은 도메인으로 지도가 막힌다.
+  // 네이티브 WebView는 `http://localhost`를 쓰는 것이 카카오 권장 방식이다.
+  final kakaoWebViewBaseUrl =
+      (dotenv.env['kakao_javascript_base_url']?.trim().isNotEmpty ?? false)
+          ? dotenv.env['kakao_javascript_base_url']!.trim()
+          : 'http://localhost';
   AuthRepository.initialize(
     appKey: kakaoJsKey,
     baseUrl: kakaoWebViewBaseUrl,

@@ -43,6 +43,11 @@ final class PlaceWorkDaysRemoteApi {
   }
 
   Future<void> delete(int pwdid) async {
-    await _http.delete<dynamic>(ApiEndpoint.placeWorkDaysId(pwdid));
+    try {
+      await _http.delete<dynamic>(ApiEndpoint.placeWorkDaysId(pwdid));
+    } catch (e) {
+      if (httpErrorIsNotFound(e)) return;
+      rethrow;
+    }
   }
 }

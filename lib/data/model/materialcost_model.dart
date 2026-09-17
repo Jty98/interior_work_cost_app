@@ -22,7 +22,9 @@ class MaterialCostModel {
         mid = res['mid'],
         mpid = res['mpid'],
         mname = res['mname'],
-        mdate = res['mdate'],
+        mdate = (res['mdate'] == null || '${res['mdate']}'.trim() == '0')
+            ? ''
+            : '${res['mdate']}',
         mcategory = res['mcategory'],
         mprice = res['mprice'];
 }

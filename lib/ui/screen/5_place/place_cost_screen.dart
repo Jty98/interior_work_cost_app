@@ -464,6 +464,13 @@ class _PlaceCostScreenState extends ConsumerState<PlaceCostScreen> {
                     ],
                   ))
             : GroupedListView(
+                key: ValueKey<int>(
+                  Object.hashAll(
+                    vm.filteredTotalCostList.map(
+                      (e) => Object.hash(e.category, e.id),
+                    ),
+                  ),
+                ),
                 physics: const AlwaysScrollableScrollPhysics(),
                 elements: vm.filteredTotalCostList,
                 order: GroupedListOrder.DESC,
@@ -549,20 +556,21 @@ class _PlaceCostScreenState extends ConsumerState<PlaceCostScreen> {
                 SlidableAction(
                   autoClose: true,
                   borderRadius: BorderRadius.circular(10),
-                  backgroundColor: element.wcomplete == 1
+                  backgroundColor: element.wcomplete == true
                       ? (cs.primaryContainer)
                       : cs.tertiary,
-                  icon: element.wcomplete == 1
+                  icon: element.wcomplete == true
                       ? Icons.autorenew_outlined
                       : Icons.check_circle,
-                  label: element.wcomplete == 1 ? '미지급으로 변경' : '지급 완료',
+                  label: element.wcomplete == true ? '미지급으로 변경' : '지급 완료',
                   onPressed: (slidableCtx) async {
                     try {
                       await _runWithHammerLoading<void>(
                         context: slidableCtx,
                         message: '지급 상태를 변경하는 중입니다...',
                         task: () => vm
-                            .updateWComplete(element.wcomplete, element.id)
+                            .updateWComplete(
+                                element.wcomplete ?? false, element.id)
                             .timeout(const Duration(seconds: 20)),
                       );
                     } catch (_) {
@@ -584,7 +592,7 @@ class _PlaceCostScreenState extends ConsumerState<PlaceCostScreen> {
                       context: slidableCtx,
                       builder: (_) => saveDialog(
                         text:
-                            '${element.wcomplete == 1 ? '미지급으로' : '완료로'} 변경되었습니다.',
+                            '${element.wcomplete == true ? '미지급으로' : '완료로'} 변경되었습니다.',
                       ),
                     );
                   },

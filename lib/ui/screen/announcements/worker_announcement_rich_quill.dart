@@ -34,6 +34,8 @@ abstract final class WorkerAnnouncementRichQuill {
     bool expands = false,
     DefaultStyles? customStyles,
     TextSpanBuilder? textSpanBuilder,
+    GlobalKey<EditorState>? editorKey,
+    double scrollBottomInset = 0,
   }) {
     return QuillEditorConfig(
       placeholder: placeholder,
@@ -43,6 +45,8 @@ abstract final class WorkerAnnouncementRichQuill {
       expands: expands,
       customStyles: customStyles,
       textSpanBuilder: textSpanBuilder ?? defaultSpanBuilder,
+      editorKey: editorKey,
+      scrollBottomInset: scrollBottomInset,
       embedBuilders: announcementQuillEmbedBuilders(
         imageEmbedConfig: const QuillEditorImageEmbedConfig(),
         videoEmbedConfig: null,
@@ -218,22 +222,26 @@ abstract final class WorkerAnnouncementRichQuill {
     return;
   }
 
-  /// 임베드 삽입·업로드 다이얼로그 닫힘 뒤에도 커서가 임베드 앞(0)으로 돌아가
-  /// 입력 시 이미지가 덮이지 않도록 문서 끝으로 되돌린다.
+  /// 임베드 삽입 직후 커서가 0으로 튕기면, 삽입 위치 바로 뒤로만 되돌린다.
+  /// 문서 끝으로 보내면 이미지 아래에서 입력이 가려진다.
   static void scheduleCursorAfterEmbedInsert(QuillController controller) {
+    final keep = controller.selection;
     void apply() {
       final end = controller.document.length;
       if (end <= 0) return;
-      final sel = TextSelection.collapsed(offset: end);
-      if (controller.selection.baseOffset != end ||
-          controller.selection.extentOffset != end) {
-        controller.updateSelection(sel, ChangeSource.local);
+      final sel = controller.selection;
+      if (sel.isValid && sel.baseOffset > 0) return;
+      final target = keep.isValid ? keep.baseOffset.clamp(0, end) : end;
+      if (sel.baseOffset != target || sel.extentOffset != target) {
+        controller.updateSelection(
+          TextSelection.collapsed(offset: target),
+          ChangeSource.local,
+        );
       }
     }
 
     apply();
     SchedulerBinding.instance.addPostFrameCallback((_) => apply());
-    SchedulerBinding.instance.scheduleFrameCallback((_) => apply());
   }
 
   /// 이미지·콜라주 임베드 바로 뒤에 줄바꿈을 넣고 커서를 그 다음으로 둔다.
@@ -398,6 +406,8 @@ class WorkerAnnouncementRichQuillDocumentEditor extends StatefulWidget {
     this.decorated = false,
     this.surfaceColor,
     this.borderColor,
+    this.editorKey,
+    this.scrollBottomInset = 0,
   });
 
   final QuillController controller;
@@ -412,6 +422,8 @@ class WorkerAnnouncementRichQuillDocumentEditor extends StatefulWidget {
   final bool decorated;
   final Color? surfaceColor;
   final Color? borderColor;
+  final GlobalKey<EditorState>? editorKey;
+  final double scrollBottomInset;
 
   @override
   State<WorkerAnnouncementRichQuillDocumentEditor> createState() =>
@@ -444,7 +456,9 @@ class _WorkerAnnouncementRichQuillDocumentEditorState
         oldWidget.scrollable != widget.scrollable ||
         oldWidget.autoFocus != widget.autoFocus ||
         oldWidget.expands != widget.expands ||
-        oldWidget.fillParentHeight != widget.fillParentHeight) {
+        oldWidget.fillParentHeight != widget.fillParentHeight ||
+        oldWidget.editorKey != widget.editorKey ||
+        oldWidget.scrollBottomInset != widget.scrollBottomInset) {
       _rebuildEditorConfig();
     }
   }
@@ -465,6 +479,8 @@ class _WorkerAnnouncementRichQuillDocumentEditorState
       expands: useExpands,
       customStyles: WorkerAnnouncementRichQuill.quillDefaultStyles(context),
       textSpanBuilder: WorkerAnnouncementRichQuill.safeTextSpanBuilder(context),
+      editorKey: widget.editorKey,
+      scrollBottomInset: widget.scrollBottomInset,
     );
   }
 

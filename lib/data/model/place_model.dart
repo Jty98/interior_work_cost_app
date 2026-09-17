@@ -1,4 +1,6 @@
 /// Place Table Default Model
+import 'package:w0001/data/model/remote/super_admin_json.dart';
+
 class PlaceModel {
   final int? pid;
   final String pname;
@@ -28,10 +30,10 @@ class PlaceModel {
       : pid = res['pid'],
         pname = res['pname'], // null 대신 빈 문자열 할당
         pcomplete = res['pcomplete'] ?? 0,
-        pstart = res['pstart'],
-        pend = res['pend'],
+        pstart = saDateYmdOrEmpty(res['pstart']),
+        pend = saDateYmdOrEmpty(res['pend']),
         paddress = res['paddress'] ?? '',
         prevenue = res['prevenue'],
         pcontractTotal = res['pcontractTotal'] ?? 0,
-        pcontractDate = res['pcontractDate'] ?? '';
+        pcontractDate = saDateYmdOrEmpty(res['pcontractDate']);
 }

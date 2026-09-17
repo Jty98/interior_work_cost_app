@@ -51,7 +51,7 @@ class _SettingsLogoutSectionState extends ConsumerState<SettingsLogoutSection> {
       ref.read(authSessionProvider.notifier).clearSession();
       if (mounted) {
         setState(() => _loggingOut = false);
-        AppToast.show('로그아웃이 완료되었습니다. 다음에 또 만나요!');
+        AppToast.show('로그아웃이 완료되었습니다. 다음에 또 만나요!', duration: const Duration(seconds: 2));
         context.go('/login');
       }
     }

@@ -67,7 +67,9 @@ class WorkCostWorkerSummary {
     return WorkCostWorkerSummary(
       hid: pickInt('hid', 'hid'),
       hname: pickStr('hname', 'hname'),
-      hnumber: pickStr('hnumber', 'hnumber'),
+      hnumber: pickStr('hnumber_masked', 'hnumberMasked').isNotEmpty
+          ? pickStr('hnumber_masked', 'hnumberMasked')
+          : pickStr('hnumber', 'hnumber'),
       hstar: pickInt('hstar', 'hstar'),
       unpaidCount: pickInt('unpaid_count', 'unpaidCount'),
       unpaidAmount: pickInt('unpaid_amount', 'unpaidAmount'),
@@ -92,7 +94,7 @@ class WorkCostWorkerSummary {
       hname: hname,
       hnumber: hnumber,
       hstar: hstar,
-      hdelete: 0,
+      hdelete: false,
       hdailyWage: hdailyWage,
       hdefaultRole: hdefaultRole,
       workerRank: workerRank ?? '',

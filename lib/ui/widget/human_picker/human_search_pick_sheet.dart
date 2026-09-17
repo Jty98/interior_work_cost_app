@@ -6,11 +6,13 @@ import 'package:w0001/ui/widget/app_loading_indicator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:w0001/data/model/human_model.dart';
 import 'package:w0001/ui/widget/app_text_field.dart';
+import 'package:w0001/ui/widget/human_member_type_badge.dart';
 import 'package:w0001/data/model/paged_result.dart' show mergePagedItems;
 import 'package:w0001/presentation/viewmodel/place_list_view_model.dart'
     show humanUseCaseProvider;
 import 'package:w0001/ui/widget/human_picker/human_picker_skill_panel.dart';
 import 'package:w0001/ui/widget/paged_list_footer.dart';
+import 'package:w0001/util/human_work_assignability.dart';
 import 'package:w0001/util/responsive_layout.dart';
 import 'package:w0001/util/worker_skills_display.dart';
 
@@ -114,13 +116,17 @@ Future<List<HumanModel>?> showWorkforceHumanMultiPickSheet({
   required BuildContext context,
   required WidgetRef ref,
   required List<HumanModel> initialSelected,
+  String title = '인력 선택',
+  Set<String> blockedMemberUids = const {},
 }) async {
   return showModalBottomSheet<List<HumanModel>>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
     builder: (ctx) => _WorkforceHumanMultiPickSheet(
+      title: title,
       initialSelected: initialSelected,
+      blockedMemberUids: blockedMemberUids,
     ),
   );
 }
@@ -218,6 +224,7 @@ class HumanPickPersonTile extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final initial = name.isNotEmpty ? name[0] : '?';
     final h = human;
+    final isMember = h != null ? humanIsLinkedAppMember(h) : null;
     final siteRank = h != null ? resolveHumanSiteRank(h)?.trim() : null;
     final hasSiteRank = siteRank != null && siteRank.isNotEmpty;
     final skillBody =
@@ -281,6 +288,13 @@ class HumanPickPersonTile extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (isMember != null) ...[
+                            SizedBox(width: context.rsi(6)),
+                            HumanMemberTypeBadge(
+                              isMember: isMember,
+                              compact: true,
+                            ),
+                          ],
                           if (hasSiteRank) ...[
                             SizedBox(width: context.rsi(8)),
                             HumanPickerSiteRankBadge(
@@ -625,7 +639,7 @@ class _HumanHidServerSearchPickSheetState
       final filtered = page.items
           .where(
             (h) =>
-                h.hdelete == 0 && h.hid != null && h.hid != widget.excludeHid,
+                !h.hdelete && h.hid != null && h.hid != widget.excludeHid,
           )
           .toList();
       setState(() {
@@ -790,10 +804,14 @@ class _HumanHidServerSearchPickSheetState
 
 class _WorkforceHumanMultiPickSheet extends ConsumerStatefulWidget {
   const _WorkforceHumanMultiPickSheet({
+    required this.title,
     required this.initialSelected,
+    required this.blockedMemberUids,
   });
 
+  final String title;
   final List<HumanModel> initialSelected;
+  final Set<String> blockedMemberUids;
 
   @override
   ConsumerState<_WorkforceHumanMultiPickSheet> createState() =>
@@ -878,7 +896,7 @@ class _WorkforceHumanMultiPickSheetState
             cursor: append ? _nextCursor : null,
           );
       if (!mounted) return;
-      final filtered = page.items.where((h) => h.hdelete == 0).toList();
+      final filtered = page.items.where((h) => !h.hdelete).toList();
       setState(() {
         _results = append
             ? mergePagedItems(_results, filtered, (h) => h.hid)
@@ -928,6 +946,139 @@ class _WorkforceHumanMultiPickSheetState
     );
   }
 
+  bool _isBlocked(HumanModel human) => !humanCanBeAssignedToWork(
+        human,
+        blockedMemberUids: widget.blockedMemberUids,
+      );
+
+  void _toggleHuman(HumanModel human) {
+    final id = human.hid;
+    if (id == null) return;
+    if (_isBlocked(human) && !_selectedByHid.containsKey(id)) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            humanWorkAssignBlockMessage(
+              human,
+              blockedMemberUids: widget.blockedMemberUids,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      if (_selectedByHid.containsKey(id)) {
+        _selectedByHid.remove(id);
+      } else {
+        _selectedByHid[id] = human;
+      }
+    });
+  }
+
+  Widget _sectionLabel(BuildContext context, String text) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        context.rsi(4),
+        context.rsi(10),
+        context.rsi(4),
+        context.rsi(4),
+      ),
+      child: Text(
+        text,
+        style: tt.labelLarge?.copyWith(
+          color: cs.onSurfaceVariant,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Widget _personTile(HumanModel h) {
+    final id = h.hid;
+    final checked = id != null && _selectedByHid.containsKey(id);
+    final blocked = _isBlocked(h);
+    return Opacity(
+      opacity: blocked && !checked ? 0.55 : 1,
+      child: HumanPickPersonTile(
+        name: h.hname,
+        human: h,
+        selected: checked,
+        multi: true,
+        onTap: () => _toggleHuman(h),
+      ),
+    );
+  }
+
+  Widget _browseList(
+    BuildContext context,
+    ScrollController scrollController,
+    double bottom,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final selected = _selectedByHid.values.toList(growable: false);
+
+    if (selected.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.all(context.rsi(28)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.person_search_outlined,
+                size: context.rs(52),
+                color: cs.outline,
+              ),
+              SizedBox(height: context.rsi(12)),
+              Text(
+                '이름을 검색해 인력을 찾고, 여러 명을 함께 선택할 수 있습니다.',
+                textAlign: TextAlign.center,
+                style: tt.bodyMedium?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      controller: scrollController,
+      padding: EdgeInsets.fromLTRB(
+        context.rsi(16),
+        context.rsi(4),
+        context.rsi(16),
+        bottom + context.rsi(8),
+      ),
+      children: [
+        _sectionLabel(context, '선택됨'),
+        ...selected.map(_personTile),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            context.rsi(4),
+            context.rsi(12),
+            context.rsi(4),
+            context.rsi(8),
+          ),
+          child: Text(
+            '다른 인력은 위에서 검색해 추가할 수 있습니다.',
+            style: tt.bodySmall?.copyWith(
+              color: cs.onSurfaceVariant,
+              height: 1.35,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -953,7 +1104,7 @@ class _WorkforceHumanMultiPickSheetState
                 context.rsi(4),
               ),
               child: Text(
-                '인력 선택',
+                widget.title,
                 style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
@@ -987,30 +1138,7 @@ class _WorkforceHumanMultiPickSheetState
               child: _loading
                   ? const AppLoadingIndicator()
                   : !hasQuery || !_searched
-                      ? Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(context.rsi(28)),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.groups_outlined,
-                                  size: context.rs(52),
-                                  color: cs.outline,
-                                ),
-                                SizedBox(height: context.rsi(12)),
-                                Text(
-                                  '이름을 검색해 인력을 찾으세요',
-                                  textAlign: TextAlign.center,
-                                  style: tt.bodyMedium?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
+                      ? _browseList(context, scrollController, bottom)
                       : _results.isEmpty
                           ? Center(
                               child: Text(
@@ -1036,26 +1164,7 @@ class _WorkforceHumanMultiPickSheetState
                                     hasMore: _hasMore,
                                   );
                                 }
-                                final h = _results[i];
-                                final id = h.hid;
-                                final checked = id != null &&
-                                    _selectedByHid.containsKey(id);
-                                return HumanPickPersonTile(
-                                  name: h.hname,
-                                  human: h,
-                                  selected: checked,
-                                  multi: true,
-                                  onTap: () {
-                                    if (id == null) return;
-                                    setState(() {
-                                      if (checked) {
-                                        _selectedByHid.remove(id);
-                                      } else {
-                                        _selectedByHid[id] = h;
-                                      }
-                                    });
-                                  },
-                                );
+                                return _personTile(_results[i]);
                               },
                             ),
             ),

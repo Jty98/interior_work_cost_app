@@ -45,7 +45,7 @@ class WorkCostPeriodTotals {
     final workers = <String>{};
     for (final e in items) {
       total += e.price;
-      if (e.wcomplete == 0) {
+      if (!e.wcomplete) {
         unpaid += e.price;
       } else {
         paid += e.price;

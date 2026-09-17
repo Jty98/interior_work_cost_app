@@ -265,18 +265,19 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                                     SlidableAction(
                                       autoClose: true,
                                       borderRadius: BorderRadius.circular(10),
-                                      backgroundColor: element.wcomplete == 1
+                                      backgroundColor: element.wcomplete == true
                                           ? cs.primaryContainer
                                           : cs.tertiary,
-                                      icon: element.wcomplete == 1
+                                      icon: element.wcomplete == true
                                           ? Icons.autorenew_outlined
                                           : Icons.check_circle,
-                                      label: element.wcomplete == 1
+                                      label: element.wcomplete == true
                                           ? '미지급으로 변경'
                                           : '지급 완료',
                                       onPressed: (slidableCtx) async {
                                         final msg = await vm.updateWComplete(
-                                            element.wcomplete, element.id);
+                                            element.wcomplete ?? false,
+                                            element.id);
                                         if (!slidableCtx.mounted) {
                                           return;
                                         }

@@ -85,7 +85,7 @@ class WorkerMgmtHumanDirectoryNotifier
   ListQuery _buildQuery({String? cursor}) {
     final q = state.searchQuery.trim();
     return ListQuery(
-      hdelete: 0,
+      hdelete: false,
       q: q.isEmpty ? null : q,
       limit: kWorkerMgmtHumanPageSize,
       cursor: cursor,
@@ -93,7 +93,7 @@ class WorkerMgmtHumanDirectoryNotifier
   }
 
   List<HumanRead> _sortActiveHumans(List<HumanRead> list) {
-    final active = list.where((h) => h.hdelete == 0).toList()
+    final active = list.where((h) => !h.hdelete).toList()
       ..sort((a, b) => a.hname.compareTo(b.hname));
     return active;
   }

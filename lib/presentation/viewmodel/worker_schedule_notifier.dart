@@ -60,6 +60,7 @@ class WorkerScheduleNotifier extends AsyncNotifier<List<ScheduleMemoRead>> {
         pwdid: w.pwdid,
         placePid: w.pid,
         instructionBlocks: blocks,
+        individualInstructionBlocks: w.individualInstructionBlocks,
       ));
     }
     return out;

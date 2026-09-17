@@ -1,5 +1,4 @@
 import 'package:currency_text_input_formatter/currency_text_input_formatter.dart';
-import 'package:dropdown_search/dropdown_search.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +13,7 @@ import 'package:w0001/ui/screen/2_add/place_recent_workers_sheet.dart';
 import 'package:w0001/ui/screen/2_add/work_role_chip_panel.dart';
 import 'package:w0001/ui/screen/2_add/work_role_suggestions.dart';
 import 'package:w0001/ui/widget/date_card_widget.dart';
+import 'package:w0001/ui/widget/human_picker/human_search_pick_sheet.dart';
 import 'package:w0001/ui/widget/keyboard_aware.dart';
 import 'package:w0001/util/funtions.dart';
 import 'package:w0001/util/human_work_assignability.dart';
@@ -162,9 +162,8 @@ Widget _placeRecentWorkersSection(BuildContext context, WidgetRef ref) {
   final state = ref.watch(addCostProvider);
   final vm = ref.read(addCostProvider.notifier);
   final cs = Theme.of(context).colorScheme;
-  final blocked =
-      ref.watch(nonAssignableMemberUidsProvider).asData?.value ??
-          const <String>{};
+  final blocked = ref.watch(nonAssignableMemberUidsProvider).asData?.value ??
+      const <String>{};
   final recent = filterAssignableHumans(
     state.placeRecentWorkers,
     blockedMemberUids: blocked,
@@ -713,101 +712,81 @@ Widget humanDropdownSearch(BuildContext context, WidgetRef ref) {
   final vm = ref.read(addCostProvider.notifier);
   final tt = Theme.of(context).textTheme;
   final cs = Theme.of(context).colorScheme;
+  final n = state.selectedWorkers.length;
 
-  Future<List<HumanModel>> loadAssignable(String text) async {
-    final q = text.trim();
-    final uc = ref.read(humanUseCaseProvider);
-    final raw = q.isEmpty
-        ? await uc.getAllWorkers()
-        : await uc.searchWorkers(q: q);
+  Future<void> openPicker() async {
+    if (ref.read(addCostProvider).selectedPlace == null) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('현장을 먼저 선택해주세요.')),
+      );
+      return;
+    }
+
     var blocked = const <String>{};
     try {
       blocked = await ref.read(nonAssignableMemberUidsProvider.future);
     } catch (_) {}
-    return filterAssignableHumans(raw, blockedMemberUids: blocked);
+    if (!context.mounted) return;
+
+    final current = ref.read(addCostProvider);
+    final picked = await showWorkforceHumanMultiPickSheet(
+      context: context,
+      ref: ref,
+      title: '인건비 인력 선택',
+      initialSelected: current.selectedWorkers,
+      blockedMemberUids: blocked,
+    );
+    if (picked == null || !context.mounted) return;
+
+    final assignable =
+        filterAssignableHumans(picked, blockedMemberUids: blocked);
+    if (assignable.length < picked.length && context.mounted) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('활동 정지·미승인 회원은 선택할 수 없습니다.'),
+        ),
+      );
+    }
+    await vm.workersChangeAction(assignable);
   }
 
   return SizedBox(
     height: context.rs(48),
-    child: DropdownSearch<HumanModel>.multiSelection(
-      asyncItems: loadAssignable,
-      itemAsString: (item) => item.hname,
-      compareFn: (a, b) => a.hid != null && b.hid != null && a.hid == b.hid,
-      onChanged: (values) async {
-        if (ref.read(addCostProvider).selectedPlace == null) {
-          if (!context.mounted) return;
-          ScaffoldMessenger.of(context).clearSnackBars();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('현장을 먼저 선택해주세요.')),
-          );
-          return;
-        }
-        var blocked = const <String>{};
-        try {
-          blocked = await ref.read(nonAssignableMemberUidsProvider.future);
-        } catch (_) {}
-        final assignable =
-            filterAssignableHumans(values, blockedMemberUids: blocked);
-        if (assignable.length < values.length && context.mounted) {
-          ScaffoldMessenger.of(context).clearSnackBars();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('활동 정지·미승인 회원은 선택할 수 없습니다.'),
-            ),
-          );
-        }
-        await vm.workersChangeAction(assignable);
-      },
-      // multiSelection 기본은 선택된 항목을 파란 Chip 형태로 필드에 노출한다.
-      // 이 화면에서는 Summary 카드에서만 보여주므로, 필드는 "N명 선택됨" 텍스트로만 표시.
-      dropdownBuilder: (context, selected) {
-        final n = (selected as List<HumanModel>?)?.length ?? 0;
-        if (n == 0) {
-          return Text(
-            '사람 선택',
-            style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-            overflow: TextOverflow.ellipsis,
-          );
-        }
-        return Text(
-          '$n명 선택됨',
-          style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-          overflow: TextOverflow.ellipsis,
-        );
-      },
-      dropdownDecoratorProps: DropDownDecoratorProps(
-        dropdownSearchDecoration: InputDecoration(
-          labelStyle: tt.bodyMedium,
-          hintStyle: tt.bodyMedium,
-          isDense: true,
-          contentPadding: ResponsiveLayout.symmetric(
-            context,
-            horizontal: 12,
-            vertical: 12,
-          ),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          hintText: '사람 선택',
+    child: OutlinedButton(
+      onPressed: openPicker,
+      style: OutlinedButton.styleFrom(
+        padding: EdgeInsets.symmetric(horizontal: context.rsi(12)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(context.rs(12)),
         ),
+        alignment: Alignment.centerLeft,
       ),
-      selectedItems: state.selectedWorkers,
-      popupProps: PopupPropsMultiSelection.menu(
-        emptyBuilder: (context, searchEntry) => const Center(
-          child: Text('검색 결과 없음'),
-        ),
-        showSearchBox: true,
-        showSelectedItems: false,
-        searchFieldProps: TextFieldProps(
-          controller: TextEditingController(),
-          decoration: InputDecoration(
-            constraints: BoxConstraints(maxHeight: context.rs(40)),
-            hintText: '사람을 검색하세요.',
-            isDense: true,
-            hintStyle: tt.bodySmall,
-            labelStyle: tt.bodySmall,
-            border: OutlineInputBorder(gapPadding: 100),
+      child: Row(
+        children: [
+          Icon(
+            Icons.person_search_rounded,
+            size: context.rs(20),
+            color: n == 0 ? cs.onSurfaceVariant : cs.primary,
           ),
-        ),
-        searchDelay: Duration.zero,
+          SizedBox(width: context.rsi(8)),
+          Expanded(
+            child: Text(
+              n == 0 ? '인력 검색 · 다중 선택' : '$n명 선택됨',
+              style: tt.bodyMedium?.copyWith(
+                fontWeight: n == 0 ? FontWeight.normal : FontWeight.w600,
+                color: n == 0 ? cs.onSurfaceVariant : cs.onSurface,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: cs.onSurfaceVariant,
+          ),
+        ],
       ),
     ),
   );

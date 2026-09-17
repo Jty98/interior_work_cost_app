@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:w0001/access/user_role_capabilities.dart';
+import 'package:w0001/data/datasources/local/work_instruction_place_storage.dart';
 import 'package:w0001/data/datasources/remote/http_client.dart';
 import 'package:w0001/data/model/auth_models.dart';
 import 'package:w0001/data/model/place_info_model.dart';
@@ -11,11 +12,13 @@ import 'package:w0001/data/model/worker_dashboard_models.dart';
 import 'package:w0001/presentation/viewmodel/auth_providers.dart';
 import 'package:w0001/presentation/viewmodel/dashboard_remote_providers.dart';
 import 'package:w0001/presentation/viewmodel/place_list_view_model.dart';
+import 'package:w0001/presentation/viewmodel/super_admin_remote_providers.dart';
 import 'package:w0001/presentation/viewmodel/worker_personal_dashboard_notifier.dart';
 import 'package:w0001/presentation/viewmodel/worker_supply_map_providers.dart';
 import 'package:w0001/theme/app_theme_colors.dart';
 import 'package:w0001/theme/app_section_card.dart';
 import 'package:w0001/ui/screen/1_dashboard/widgets/schedule_memo_editor_shared.dart';
+import 'package:w0001/ui/screen/2_work_instruction/work_instruction_overall_view.dart';
 import 'package:w0001/ui/screen/5_place/widgets/place_work_instruction_editor_sheet.dart';
 import 'package:w0001/ui/screen/announcements/worker_announcement_blocks_display.dart';
 import 'package:w0001/ui/screen/announcements/worker_announcement_quill_codec.dart';
@@ -58,9 +61,9 @@ double assignmentInstructionSheetQuillHeight(BuildContext context) {
   final top = MediaQuery.paddingOf(context).top;
   final bottom = MediaQuery.paddingOf(context).bottom;
   // 시트 헤더·동료 스트립·카드 등 대략 차지하는 높이.
-  const headerReserve = 240.0;
+  const headerReserve = 180.0;
   final avail = h - top - bottom - headerReserve;
-  return avail.clamp(200.0, h * 0.45);
+  return avail.clamp(200.0, h * 0.52);
 }
 
 const _assignmentWeekdayKo = ['월', '화', '수', '목', '금', '토', '일'];
@@ -89,12 +92,14 @@ class AssignmentInstructionSheetHeader extends ConsumerWidget {
     required this.dateLabel,
     this.workrole = '',
     this.placeAddress = '',
+    this.compact = false,
   });
 
   final String placeName;
   final String dateLabel;
   final String workrole;
   final String placeAddress;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -104,81 +109,69 @@ class AssignmentInstructionSheetHeader extends ConsumerWidget {
     final role = workrole.trim();
     final address = placeAddress.trim();
     final query = navigablePlaceAddress(address);
+    final iconSize = compact ? 32.0 : 44.0;
+    final iconInner = compact ? 18.0 : 24.0;
 
     return AppInsetCard(
       padding: ResponsiveLayout.symmetric(
         context,
-        horizontal: 16,
-        vertical: 14,
+        horizontal: compact ? 12 : 16,
+        vertical: compact ? 8 : 14,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: context.rs(44),
-            height: context.rs(44),
+            width: context.rs(iconSize),
+            height: context.rs(iconSize),
             alignment: Alignment.center,
             decoration: AppSectionCardStyles.iconBadgeDecoration(context, cs),
             child: Icon(
               Icons.apartment_rounded,
               color: cs.primary,
-              size: context.rsi(24),
+              size: context.rsi(iconInner),
             ),
           ),
-          rsH(context, 12),
+          rsH(context, compact ? 8 : 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   pname,
+                  maxLines: compact ? 1 : 2,
+                  overflow: TextOverflow.ellipsis,
                   style: tt.titleSmall?.copyWith(
                     fontWeight: FontWeight.w700,
-                    height: 1.25,
+                    height: 1.2,
                     color: cs.onSurface,
+                    fontSize: compact ? context.rs(14) : null,
                   ),
                 ),
-                if (role.isNotEmpty) ...[
-                  rsV(context, 4),
+                if (role.isNotEmpty || dateLabel.trim().isNotEmpty) ...[
+                  rsV(context, compact ? 2 : 4),
                   Text(
-                    '공정 · $role',
+                    [
+                      if (role.isNotEmpty) '공정 · $role',
+                      if (dateLabel.trim().isNotEmpty) dateLabel.trim(),
+                    ].join('  ·  '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: tt.bodySmall?.copyWith(
                       color: cs.onSurfaceVariant,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
-                if (dateLabel.trim().isNotEmpty) ...[
-                  rsV(context, 6),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.calendar_today_outlined,
-                        size: context.rsi(14),
-                        color: cs.primary,
-                      ),
-                      rsH(context, 6),
-                      Expanded(
-                        child: Text(
-                          dateLabel.trim(),
-                          style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
                 if (address.isNotEmpty) ...[
-                  rsV(context, 8),
+                  rsV(context, compact ? 6 : 8),
                   Container(
                     padding: ResponsiveLayout.only(
                       context,
-                      left: 10,
-                      top: 8,
-                      right: 10,
-                      bottom: 8,
+                      left: compact ? 8 : 10,
+                      top: compact ? 6 : 8,
+                      right: compact ? 8 : 10,
+                      bottom: compact ? 6 : 8,
                     ),
                     decoration: BoxDecoration(
                       color: cs.surfaceContainerLowest,
@@ -189,29 +182,28 @@ class AssignmentInstructionSheetHeader extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Icon(
                               Icons.location_on_outlined,
-                              size: context.rsi(15),
+                              size: context.rsi(compact ? 14 : 15),
                               color: cs.primary,
                             ),
                             rsH(context, 6),
                             Expanded(
                               child: Text(
                                 address,
-                                maxLines: 2,
+                                maxLines: compact ? 1 : 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: tt.bodySmall?.copyWith(
                                   color: cs.onSurface,
                                   fontWeight: FontWeight.w700,
-                                  height: 1.25,
+                                  height: 1.2,
                                 ),
                               ),
                             ),
                           ],
                         ),
-                        rsV(context, 7),
+                        rsV(context, compact ? 5 : 7),
                         MapRouteActionButtons(
                           compact: true,
                           onCopyAddress: () async {
@@ -293,53 +285,64 @@ class AssignmentPeerHorizontalStrip extends StatelessWidget {
     required this.loading,
     this.errorLine,
     required this.entries,
+    this.compact = false,
   });
 
   final String sectionTitle;
   final bool loading;
   final String? errorLine;
   final List<AssignmentPeerChipData> entries;
+  final bool compact;
 
-  static double _rowHeight(BuildContext context) => context.rs(118);
-  static double _chipWidth(BuildContext context) => context.rs(168);
+  static double _rowHeight(BuildContext context, {required bool compact}) =>
+      context.rs(compact ? 72 : 118);
+  static double _chipWidth(BuildContext context, {required bool compact}) =>
+      context.rs(compact ? 148 : 168);
 
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    final rowHeight = _rowHeight(context);
-    final chipWidth = _chipWidth(context);
+    final rowHeight = _rowHeight(context, compact: compact);
+    final chipWidth = _chipWidth(context, compact: compact);
+    final badgeSize = compact ? 28.0 : 36.0;
 
     return AppInsetCard(
-      padding: ResponsiveLayout.only(context,
-          left: 14, top: 14, right: 14, bottom: 12),
+      padding: ResponsiveLayout.only(
+        context,
+        left: compact ? 10 : 14,
+        top: compact ? 8 : 14,
+        right: compact ? 10 : 14,
+        bottom: compact ? 8 : 12,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Container(
-                width: context.rs(36),
-                height: context.rs(36),
+                width: context.rs(badgeSize),
+                height: context.rs(badgeSize),
                 alignment: Alignment.center,
                 decoration:
                     AppSectionCardStyles.iconBadgeDecoration(context, cs),
                 child: Icon(
                   Icons.groups_2_outlined,
-                  size: context.rsi(18),
+                  size: context.rsi(compact ? 15 : 18),
                   color: cs.primary,
                 ),
               ),
-              rsH(context, 10),
+              rsH(context, compact ? 8 : 10),
               Expanded(
                 child: Text(
                   sectionTitle,
-                  maxLines: 2,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: tt.titleSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.2,
+                    fontSize: compact ? context.rs(13) : null,
                   ),
                 ),
               ),
@@ -365,7 +368,7 @@ class AssignmentPeerHorizontalStrip extends StatelessWidget {
                 ),
             ],
           ),
-          rsV(context, 12),
+          rsV(context, compact ? 8 : 12),
           if (loading)
             SizedBox(
               height: rowHeight,
@@ -377,12 +380,12 @@ class AssignmentPeerHorizontalStrip extends StatelessWidget {
                   physics: const NeverScrollableScrollPhysics(),
                   padding: EdgeInsets.zero,
                   itemCount: 4,
-                  separatorBuilder: (_, __) => rsH(context, 10),
+                  separatorBuilder: (_, __) => rsH(context, compact ? 8 : 10),
                   itemBuilder: (ctx, i) {
                     return SizedBox(
                       width: chipWidth,
                       child: AppInsetTile(
-                        padding: ResponsiveLayout.all(ctx, 10),
+                        padding: ResponsiveLayout.all(ctx, compact ? 8 : 10),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -392,7 +395,7 @@ class AssignmentPeerHorizontalStrip extends StatelessWidget {
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                            rsV(ctx, 6),
+                            rsV(ctx, compact ? 4 : 6),
                             Text(
                               '역할 · 세부',
                               style: tt.bodySmall?.copyWith(height: 1.25),
@@ -431,7 +434,7 @@ class AssignmentPeerHorizontalStrip extends StatelessWidget {
                 physics: const BouncingScrollPhysics(),
                 padding: EdgeInsets.zero,
                 itemCount: entries.length,
-                separatorBuilder: (_, __) => rsH(context, 10),
+                separatorBuilder: (_, __) => rsH(context, compact ? 8 : 10),
                 itemBuilder: (ctx, i) {
                   final e = entries[i];
                   return Tooltip(
@@ -440,7 +443,7 @@ class AssignmentPeerHorizontalStrip extends StatelessWidget {
                     child: SizedBox(
                       width: chipWidth,
                       child: AppInsetTile(
-                        padding: ResponsiveLayout.all(ctx, 10),
+                        padding: ResponsiveLayout.all(ctx, compact ? 8 : 10),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -448,32 +451,33 @@ class AssignmentPeerHorizontalStrip extends StatelessWidget {
                             Row(
                               children: [
                                 CircleAvatar(
-                                  radius: context.rs(14),
+                                  radius: context.rs(compact ? 11 : 14),
                                   backgroundColor: cs.appIconBadge,
                                   child: Icon(
                                     Icons.person_outline,
-                                    size: context.rsi(16),
+                                    size: context.rsi(compact ? 13 : 16),
                                     color: cs.primary,
                                   ),
                                 ),
-                                rsH(ctx, 8),
+                                rsH(ctx, compact ? 6 : 8),
                                 Expanded(
                                   child: Text(
                                     e.name,
-                                    maxLines: 2,
+                                    maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: tt.titleSmall?.copyWith(
                                       fontWeight: FontWeight.w700,
                                       height: 1.1,
+                                      fontSize: compact ? context.rs(13) : null,
                                     ),
                                   ),
                                 ),
                               ],
                             ),
-                            rsV(ctx, 8),
+                            rsV(ctx, compact ? 4 : 8),
                             Text(
                               e.roleLine,
-                              maxLines: 2,
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: tt.bodySmall?.copyWith(
                                 color: cs.onSurfaceVariant,
@@ -517,8 +521,11 @@ class AssignmentInstructionDetailCard extends StatelessWidget {
     required this.tasktime,
     this.workrole,
     this.slotLabelAboveWork,
+    this.title = '작업 내용',
+    this.icon = Icons.assignment_outlined,
     this.quillViewportHeight,
     this.quillViewportHeightFactor,
+    this.shrinkWrap = false,
   });
 
   final List<WorkerAnnouncementBlock> richBlocks;
@@ -529,24 +536,38 @@ class AssignmentInstructionDetailCard extends StatelessWidget {
 
   /// 여러 카드 묶음일 때 등 (선택).
   final String? slotLabelAboveWork;
+  final String title;
+  final IconData icon;
 
   /// 바텀시트 등 좁은 영역 — null이면 [WorkerAnnouncementBlocksDisplay] 기본(화면 비율).
   final double? quillViewportHeight;
   final double? quillViewportHeightFactor;
+  final bool shrinkWrap;
 
   factory AssignmentInstructionDetailCard.fromScheduleMemo(
     ScheduleMemoRead m, {
+    String? title,
+    IconData? icon,
     double? quillViewportHeight,
     double? quillViewportHeightFactor,
+    bool shrinkWrap = false,
   }) {
+    final role = m.isAssignment ? m.workrole.trim() : '';
+    final isProcess = role.isNotEmpty;
     return AssignmentInstructionDetailCard(
       richBlocks: assignmentInstructionRichBlocks(m),
       memoPlain: m.memo,
       isAssignment: m.isAssignment,
       tasktime: m.tasktime.trim(),
-      workrole: m.isAssignment ? m.workrole.trim() : null,
+      workrole: isProcess ? role : null,
+      title: title ?? (isProcess ? '공정별 작업내용' : '일자별 작업내용'),
+      icon: icon ??
+          (isProcess
+              ? Icons.view_timeline_rounded
+              : Icons.calendar_today_outlined),
       quillViewportHeight: quillViewportHeight,
       quillViewportHeightFactor: quillViewportHeightFactor,
+      shrinkWrap: shrinkWrap,
     );
   }
 
@@ -556,6 +577,9 @@ class AssignmentInstructionDetailCard extends StatelessWidget {
     String? slotLabelAboveWork,
     double? quillViewportHeight,
     double? quillViewportHeightFactor,
+    bool shrinkWrap = false,
+    String title = '작업 내용',
+    IconData icon = Icons.assignment_outlined,
   }) {
     return AssignmentInstructionDetailCard(
       richBlocks: instructionBlocks,
@@ -564,8 +588,11 @@ class AssignmentInstructionDetailCard extends StatelessWidget {
       tasktime: '',
       workrole: workrole?.trim(),
       slotLabelAboveWork: slotLabelAboveWork,
+      title: title,
+      icon: icon,
       quillViewportHeight: quillViewportHeight,
       quillViewportHeightFactor: quillViewportHeightFactor,
+      shrinkWrap: shrinkWrap,
     );
   }
 
@@ -584,8 +611,8 @@ class AssignmentInstructionDetailCard extends StatelessWidget {
     final roleLabel = role.isEmpty ? null : '공정 · $role';
 
     return AppSectionCard(
-      icon: Icons.assignment_outlined,
-      title: '작업 내용',
+      icon: icon,
+      title: title,
       subtitle: slotLabelAboveWork,
       denseHeader: true,
       contentPadding: ResponsiveLayout.only(context,
@@ -642,7 +669,9 @@ class AssignmentInstructionDetailCard extends StatelessWidget {
                   )
                 : WorkerAnnouncementBlocksDisplay(
                     blocks: rich,
-                    quillViewportHeight: quillViewportHeight,
+                    shrinkWrap: shrinkWrap,
+                    quillViewportHeight:
+                        shrinkWrap ? null : quillViewportHeight,
                     quillViewportHeightFactor:
                         quillViewportHeightFactor ?? 0.52,
                   ),
@@ -700,6 +729,146 @@ Future<int?> _resolveScheduleMemoPlacePid(
   return null;
 }
 
+class WorkInstructionPersonalTarget {
+  const WorkInstructionPersonalTarget({
+    required this.id,
+    required this.chipLabel,
+    required this.blocks,
+    this.memoPlain = '',
+    this.workrole,
+    this.tasktime = '',
+    this.isAssignment = true,
+    this.cardTitle = '내 지시',
+    this.forceVisible = false,
+  });
+
+  final String id;
+  final String chipLabel;
+  final List<WorkerAnnouncementBlock> blocks;
+  final String memoPlain;
+  final String? workrole;
+  final String tasktime;
+  final bool isAssignment;
+  final String cardTitle;
+  final bool forceVisible;
+
+  bool get hasContent {
+    if (forceVisible) return true;
+    if (overallWorkInstructionHasBody(blocks)) return true;
+    return assignmentInstructionHasPlainMemo(memoPlain);
+  }
+}
+
+class WorkInstructionLayeredSheetPane extends StatefulWidget {
+  const WorkInstructionLayeredSheetPane({
+    super.key,
+    required this.overallBlocks,
+    this.personalTargets = const [],
+  });
+
+  final List<WorkerAnnouncementBlock> overallBlocks;
+  final List<WorkInstructionPersonalTarget> personalTargets;
+
+  @override
+  State<WorkInstructionLayeredSheetPane> createState() =>
+      _WorkInstructionLayeredSheetPaneState();
+}
+
+class _WorkInstructionLayeredSheetPaneState
+    extends State<WorkInstructionLayeredSheetPane> {
+  String? _selectedPersonalId;
+
+  List<WorkInstructionPersonalTarget> get _visiblePersonal =>
+      widget.personalTargets.where((t) => t.hasContent).toList(growable: false);
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedPersonalId =
+        _visiblePersonal.isEmpty ? null : _visiblePersonal.first.id;
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkInstructionLayeredSheetPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final visible = _visiblePersonal;
+    if (visible.isEmpty) {
+      _selectedPersonalId = null;
+      return;
+    }
+    if (_selectedPersonalId != null &&
+        visible.any((t) => t.id == _selectedPersonalId)) {
+      return;
+    }
+    _selectedPersonalId = visible.first.id;
+  }
+
+  WorkInstructionPersonalTarget? get _selectedPersonal {
+    final id = _selectedPersonalId;
+    if (id == null) return null;
+    for (final t in _visiblePersonal) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final personal = _visiblePersonal;
+    final overallSelected = _selectedPersonalId == null || personal.isEmpty;
+    final selected = _selectedPersonal;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (personal.isNotEmpty)
+          ColoredBox(
+            color: Theme.of(context).colorScheme.appInsetFill,
+            child: WorkInstructionModeChipBar(
+              overallSelected: overallSelected,
+              personalOptions: [
+                for (final t in personal)
+                  WorkInstructionModeOption(id: t.id, label: t.chipLabel),
+              ],
+              selectedPersonalId: _selectedPersonalId,
+              onSelectOverall: () {
+                setState(() => _selectedPersonalId = null);
+              },
+              onSelectPersonal: (id) {
+                setState(() => _selectedPersonalId = id);
+              },
+            ),
+          ),
+        Expanded(
+          child: overallSelected || selected == null
+              ? WorkInstructionOverallReader(blocks: widget.overallBlocks)
+              : SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: AssignmentInstructionDetailCard(
+                    richBlocks: selected.blocks,
+                    memoPlain: selected.memoPlain,
+                    isAssignment: selected.isAssignment,
+                    tasktime: selected.tasktime,
+                    workrole: selected.workrole,
+                    title: selected.cardTitle,
+                    icon: Icons.person_outline_rounded,
+                    shrinkWrap: true,
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+List<WorkerAnnouncementBlock> assignmentMemoPersonalBlocks(ScheduleMemoRead m) {
+  return resolvePersonalInstructionBlocks(
+    individual: m.individualInstructionBlocks,
+    instructionBlocks: m.instructionBlocks,
+    memoFallback: m.memo,
+  );
+}
+
 void showAssignmentInstructionDetailSheet(
   BuildContext context,
   ScheduleMemoRead memo,
@@ -744,15 +913,34 @@ class _AssignmentScheduleMemoSheetBody extends ConsumerStatefulWidget {
 class _AssignmentScheduleMemoSheetBodyState
     extends ConsumerState<_AssignmentScheduleMemoSheetBody> {
   late final Future<_CoworkLoadResult> _coworkFuture;
+  late final Future<List<WorkerAnnouncementBlock>> _overallFuture;
 
   @override
   void initState() {
     super.initState();
     _coworkFuture = _loadCoworkers();
+    _overallFuture = _loadOverall();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(placeListProvider.notifier).initialize();
     });
+  }
+
+  Future<List<WorkerAnnouncementBlock>> _loadOverall() async {
+    final pid = await _resolveScheduleMemoPlacePid(ref, widget.memo);
+    if (pid == null || pid <= 0) return const [];
+    try {
+      final bundle = await ref
+          .read(superAdminRemoteUseCaseProvider)
+          .placeWorkDayInstructionBundle(
+            pid: pid,
+            workdate: kPlaceOverallInstructionWorkdate,
+          );
+      if (bundle.siteInstructionBlocks.isNotEmpty) {
+        return bundle.siteInstructionBlocks;
+      }
+    } catch (_) {}
+    return WorkInstructionPlaceStorage.loadOverall(pid);
   }
 
   Future<_CoworkLoadResult> _loadCoworkers() async {
@@ -833,6 +1021,7 @@ class _AssignmentScheduleMemoSheetBodyState
             sectionTitle: '같은 날 투입 동료',
             loading: loading && res == null,
             errorLine: err,
+            compact: true,
             entries: [
               for (final c in peers)
                 AssignmentPeerChipData(
@@ -847,37 +1036,66 @@ class _AssignmentScheduleMemoSheetBodyState
           );
         }
 
-        return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            context.rsi(20),
-            context.rsi(4),
-            context.rsi(20),
-            context.rsi(20) + bottom,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AssignmentInstructionSheetHeader(
-                placeName: widget.memo.title.trim().isEmpty
-                    ? '현장 배정'
-                    : widget.memo.title.trim(),
-                workrole: widget.memo.isAssignment ? widget.memo.workrole : '',
-                dateLabel:
-                    assignmentInstructionDateLabelFromIso(widget.memo.taskdate),
-                placeAddress: resolvedAddress,
+        final header = AssignmentInstructionSheetHeader(
+          placeName: widget.memo.title.trim().isEmpty
+              ? '현장 배정'
+              : widget.memo.title.trim(),
+          workrole: widget.memo.isAssignment ? widget.memo.workrole : '',
+          dateLabel:
+              assignmentInstructionDateLabelFromIso(widget.memo.taskdate),
+          placeAddress: resolvedAddress,
+          compact: true,
+        );
+
+        return FutureBuilder<List<WorkerAnnouncementBlock>>(
+          future: _overallFuture,
+          builder: (context, overallSnap) {
+            final overall =
+                overallSnap.data ?? const <WorkerAnnouncementBlock>[];
+            final sheetH = MediaQuery.sizeOf(context).height * 0.92;
+            return SizedBox(
+              height: sheetH,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  context.rsi(16),
+                  context.rsi(2),
+                  context.rsi(16),
+                  context.rsi(12) + bottom,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    rsV(context, 8),
+                    if (coworkerBand != null) ...[
+                      coworkerBand,
+                      rsV(context, 8),
+                    ],
+                    Expanded(
+                      child: WorkInstructionLayeredSheetPane(
+                        overallBlocks: overall,
+                        personalTargets: [
+                          WorkInstructionPersonalTarget(
+                            id: 'mine',
+                            chipLabel: '내 지시',
+                            blocks: assignmentMemoPersonalBlocks(widget.memo),
+                            memoPlain: widget.memo.memo,
+                            workrole: widget.memo.isAssignment
+                                ? widget.memo.workrole
+                                : null,
+                            tasktime: widget.memo.tasktime,
+                            isAssignment: widget.memo.isAssignment,
+                            cardTitle: '내 지시',
+                            forceVisible: widget.memo.isAssignment,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              rsV(context, 16),
-              if (coworkerBand != null) ...[
-                coworkerBand,
-                rsV(context, 16),
-              ],
-              AssignmentInstructionDetailCard.fromScheduleMemo(
-                widget.memo,
-                quillViewportHeight:
-                    assignmentInstructionSheetQuillHeight(context),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );

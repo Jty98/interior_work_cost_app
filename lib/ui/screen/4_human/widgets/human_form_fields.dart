@@ -2,6 +2,7 @@ import 'package:currency_text_input_formatter/currency_text_input_formatter.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:w0001/data/model/human_model.dart';
 import 'package:w0001/data/model/worker_profile_model.dart';
 import 'package:w0001/presentation/viewmodel/worker_view_model.dart';
 import 'package:w0001/ui/screen/0_auth/widgets/worker_skills_editor.dart';
@@ -10,9 +11,11 @@ import 'package:w0001/ui/screen/4_human/widgets/human_number_formatter.dart';
 import 'package:w0001/theme/app_input_styles.dart';
 import 'package:w0001/util/career_input.dart';
 import 'package:w0001/util/human_contact_display.dart';
+import 'package:w0001/util/human_korean_age.dart';
 import 'package:w0001/util/phone_number_format.dart';
 import 'package:w0001/theme/app_theme_colors.dart';
 import 'package:w0001/util/responsive_layout.dart';
+import 'package:w0001/ui/widget/human_member_type_badge.dart';
 import 'package:w0001/ui/widget/app_text_field.dart';
 import 'package:w0001/ui/widget/worker_profile/worker_career_field.dart';
 
@@ -30,7 +33,18 @@ class _HumanEditorFormFieldsState extends ConsumerState<HumanEditorFormFields> {
   @override
   void initState() {
     super.initState();
+    widget.vm.workerNumController.addListener(_onRrnChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncSkillsEditor());
+  }
+
+  void _onRrnChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.vm.workerNumController.removeListener(_onRrnChanged);
+    super.dispose();
   }
 
   void _syncSkillsEditor() {
@@ -87,6 +101,12 @@ class _HumanEditorFormFieldsState extends ConsumerState<HumanEditorFormFields> {
                   ),
                 ),
                 const Spacer(),
+                if (isEdit && editHuman != null)
+                  HumanMemberTypeBadge(
+                    isMember: humanIsLinkedAppMember(editHuman),
+                  ),
+                if (isEdit && editHuman != null)
+                  SizedBox(width: context.rsi(8)),
                 TextButton(
                   onPressed: vm.resetHumanEditorFormInputs,
                   child: Text(
@@ -106,6 +126,21 @@ class _HumanEditorFormFieldsState extends ConsumerState<HumanEditorFormFields> {
               '이름',
               TextInputType.text,
               1,
+            ),
+            SizedBox(height: context.rsi(8)),
+            Builder(
+              builder: (context) {
+                final age = koreanManNaiFromHnumber(
+                  vm.workerNumController.text,
+                );
+                return Text(
+                  age == null ? '만나이  -' : '만나이  $age세',
+                  style: tt.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurfaceVariant,
+                  ),
+                );
+              },
             ),
             if (isEdit) ...[
               SizedBox(height: context.rsi(14)),

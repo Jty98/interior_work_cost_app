@@ -104,7 +104,7 @@ List<HumanModel> filterAssignableHumans(
   Set<String> blockedMemberUids = const {},
 }) {
   return humans
-      .where((h) => h.hdelete == 0)
+      .where((h) => !h.hdelete)
       .where(
         (h) => humanCanBeAssignedToWork(
           h,

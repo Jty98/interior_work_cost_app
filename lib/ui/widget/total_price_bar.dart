@@ -136,7 +136,7 @@ class TotalPriceBar extends StatelessWidget {
           materialCost += totalCost.price;
         }
 
-        if (totalCost.wcomplete == 0) {
+        if (totalCost.wcomplete == false) {
           notPayCost += totalCost.price;
         }
       }

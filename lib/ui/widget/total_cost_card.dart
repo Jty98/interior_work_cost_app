@@ -7,7 +7,7 @@ class TotalCostCard extends StatelessWidget {
   final String category;
   final String name;
   final int price;
-  final int? wcomplete;
+  final bool? wcomplete;
   final String? wcompletedAt;
 
   const TotalCostCard({
@@ -54,9 +54,9 @@ class TotalCostCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final isWork = category == 'w';
-    final isPaid = isWork && wcomplete == 1;
+    final isPaid = isWork && wcomplete == true;
     final accent = isWork ? cs.primary : cs.onSurface;
-    final showNotPaid = isWork && wcomplete == 0;
+    final showNotPaid = isWork && wcomplete == false;
     final completedAtLabel = wcompletedAt != null && wcompletedAt!.isNotEmpty
         ? formatWorkCostCompletedAt(wcompletedAt!)
         : null;
@@ -194,10 +194,11 @@ class TotalCostCard extends StatelessWidget {
                   Padding(
                     padding: EdgeInsets.only(top: context.rsi(2)),
                     child: Text(
-                      wcomplete == 1 ? '지급완료' : '미지급',
+                      wcomplete == true ? '지급완료' : '미지급',
                       style: tt.labelSmall?.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: wcomplete == 1 ? cs.onSurfaceVariant : cs.error,
+                        color:
+                            wcomplete == true ? cs.onSurfaceVariant : cs.error,
                       ),
                     ),
                   ),

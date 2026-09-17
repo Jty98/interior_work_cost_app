@@ -10,7 +10,6 @@ import 'package:w0001/domain/process_schedule/process_schedule_editor.dart';
 import 'package:w0001/access/user_role_capabilities.dart';
 import 'package:w0001/domain/process_schedule/process_schedule_models.dart';
 import 'package:w0001/presentation/viewmodel/auth_providers.dart';
-import 'package:w0001/presentation/viewmodel/place_list_view_model.dart';
 import 'package:w0001/presentation/viewmodel/place_process_schedule_notifier.dart';
 import 'package:w0001/ui/screen/5_place/process_schedule/process_schedule_chart_views.dart';
 import 'package:w0001/ui/screen/5_place/process_schedule/process_schedule_dialogs.dart';
@@ -48,6 +47,7 @@ class _PlaceProcessScheduleScreenState
 
   var _gateH = false;
   var _gateV = false;
+  late final ProcessScheduleFamilyArg _scheduleKey;
   var _exiting = false;
 
   ProcessScheduleLayout _layout = ProcessScheduleLayout.stickyHeaders;
@@ -72,24 +72,11 @@ class _PlaceProcessScheduleScreenState
   bool? _brushFillOn;
   (int, int)? _brushLastPair;
 
-  PlaceInfoModel _resolvedPlaceInfo() {
-    final fallback = widget.placeInfo;
-    final pid = fallback.pid;
-    if (pid == null) return fallback;
-    for (final p in ref.read(placeListProvider).placeList) {
-      if (p.pid == pid) return p;
-    }
-    return fallback;
-  }
-
-  ProcessScheduleFamilyArg get _scheduleKey {
-    final place = _resolvedPlaceInfo();
-    return (
-      pid: place.pid ?? 0,
-      pstart: place.pstart,
-      pend: place.pend,
-    );
-  }
+  ProcessScheduleFamilyArg _familyArgFor(PlaceInfoModel place) => (
+        pid: place.pid ?? 0,
+        pstart: place.pstart,
+        pend: place.pend,
+      );
 
   List<DateTime> _columnDates(ProcessScheduleData d) =>
       ProcessScheduleEditor.columnDates(d);
@@ -244,6 +231,7 @@ class _PlaceProcessScheduleScreenState
   @override
   void initState() {
     super.initState();
+    _scheduleKey = _familyArgFor(widget.placeInfo);
     _hHeader = ScrollController();
     _hBody = ScrollController();
     _vLeft = ScrollController();
@@ -341,6 +329,7 @@ class _PlaceProcessScheduleScreenState
       if (!mounted) return;
       await FetchData.onDataChanged(
         DataChangeEvent.processScheduleSaved.withPid(widget.placeInfo.pid!),
+        background: false,
       );
       if (!mounted) return;
       messenger.showSnackBar(
@@ -446,7 +435,11 @@ class _PlaceProcessScheduleScreenState
       }
       await _unlockPortraitOnly();
       if (!mounted) return;
-      context.pop();
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      } else {
+        context.pop();
+      }
     } finally {
       _exiting = false;
     }

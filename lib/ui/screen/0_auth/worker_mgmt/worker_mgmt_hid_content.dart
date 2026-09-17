@@ -3,12 +3,14 @@ import 'package:w0001/ui/widget/hammer_loading_indicator.dart';
 import 'package:w0001/ui/widget/app_loading_indicator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:w0001/data/mappers/remote_mappers.dart';
+import 'package:w0001/data/model/human_model.dart';
 import 'package:w0001/data/model/remote/super_admin_dtos.dart';
 import 'package:w0001/domain/use_case/super_admin_remote_use_case.dart';
 import 'package:w0001/presentation/viewmodel/super_admin_remote_providers.dart';
 import 'package:w0001/presentation/viewmodel/worker_mgmt_view_model.dart';
 import 'package:w0001/theme/app_segmented_button.dart';
 import 'package:w0001/theme/app_section_card.dart';
+import 'package:w0001/ui/widget/human_member_type_badge.dart';
 import 'package:w0001/ui/widget/human_picker/human_search_pick_sheet.dart';
 import 'package:w0001/util/worker_mgmt_messages.dart';
 import 'package:skeletonizer/skeletonizer.dart';
@@ -45,6 +47,16 @@ class WorkerMgmtHidContentState extends ConsumerState<WorkerMgmtHidContent> {
 
   int get _self => widget.workerHid;
 
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      ref
+          .read(workerMgmtHumanDirectoryProvider.notifier)
+          .loadAllHumans(blocking: false);
+    });
+  }
+
   Future<void> reload({bool silent = true}) =>
       ref.read(workerMgmtHidVmProvider(_self).notifier).reload(silent: silent);
 
@@ -56,6 +68,13 @@ class WorkerMgmtHidContentState extends ConsumerState<WorkerMgmtHidContent> {
         ref.read(workerMgmtHumanDirectoryProvider.notifier).humanByHid(hid);
     if (cached != null && cached.hname.isNotEmpty) return cached.hname;
     return vm.initialLoading || vm.refreshing ? '…' : '이름 없음';
+  }
+
+  bool? _isMember(int hid) {
+    final cached =
+        ref.read(workerMgmtHumanDirectoryProvider.notifier).humanByHid(hid);
+    if (cached == null) return null;
+    return humanIsLinkedAppMember(humanReadToModel(cached));
   }
 
   Future<void> _addMemo() async {
@@ -287,7 +306,7 @@ class WorkerMgmtHidContentState extends ConsumerState<WorkerMgmtHidContent> {
       for (final e in vm.troublePairs) e.partnerHid: e.pairId,
     };
     final candidates = humans
-        .where((h) => h.hdelete == 0 && h.hid != self)
+        .where((h) => !h.hdelete && h.hid != self)
         .toList()
       ..sort((a, b) => a.hname.compareTo(b.hname));
     final selected = Set<int>.from(vm.troublePairs.map((e) => e.partnerHid));
@@ -477,6 +496,7 @@ class WorkerMgmtHidContentState extends ConsumerState<WorkerMgmtHidContent> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final vm = ref.watch(workerMgmtHidVmProvider(widget.workerHid));
+    ref.watch(workerMgmtHumanDirectoryProvider);
 
     if (vm.initialLoading && vm.notes.isEmpty && vm.troublePairs.isEmpty) {
       return Skeletonizer(
@@ -666,6 +686,7 @@ class WorkerMgmtHidContentState extends ConsumerState<WorkerMgmtHidContent> {
               final label = _hname(id);
               final pairId = e.pairId;
               final canDelete = pairId != null && !_savingConflict;
+              final isMember = _isMember(id);
               return Material(
                 color: cs.tertiaryContainer.withValues(alpha: 0.45),
                 borderRadius: BorderRadius.circular(20),
@@ -691,6 +712,13 @@ class WorkerMgmtHidContentState extends ConsumerState<WorkerMgmtHidContent> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      if (isMember != null) ...[
+                        SizedBox(width: context.rsi(6)),
+                        HumanMemberTypeBadge(
+                          isMember: isMember,
+                          compact: true,
+                        ),
+                      ],
                       if (canDelete)
                         IconButton(
                           tooltip: '페어 삭제',

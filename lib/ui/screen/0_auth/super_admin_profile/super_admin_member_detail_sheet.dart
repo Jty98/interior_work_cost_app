@@ -26,13 +26,13 @@ int? resolveWorkerHidForMember(UserRead u, List<HumanRead> humans) {
   if (u.workerHid != null && u.workerHid! > 0) return u.workerHid;
   final uname = u.uname.trim();
   for (final h in humans) {
-    if (h.hdelete != 0) continue;
+    if (h.hdelete) continue;
     if (h.hname.trim() == uname) return h.hid;
   }
   final uidDigits = u.uid.replaceAll(RegExp(r'\D'), '');
   if (uidDigits.length >= 4) {
     for (final h in humans) {
-      if (h.hdelete != 0) continue;
+      if (h.hdelete) continue;
       final nd = h.hnumber.replaceAll(RegExp(r'\D'), '');
       if (nd.isNotEmpty && nd == uidDigits) return h.hid;
     }

@@ -60,46 +60,57 @@ class ProcessScheduleStickyScrollChart extends StatelessWidget {
     final d = data;
     final cellW = ProcessScheduleChartDim.cellW(context);
     final cellH = ProcessScheduleChartDim.cellH(context);
+    final addFooterH = ProcessScheduleChartDim.addProcessFooterH(
+      context,
+      visible: onAddProcess != null,
+    );
     final tableBody = SizedBox(
       width: d.dayCount * cellW,
-      height: d.tasks.length * cellH,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Table(
-            defaultColumnWidth: FixedColumnWidth(cellW),
-            border: TableBorder.all(
-              color: cs.outlineVariant.withValues(alpha: 0.35),
-              width: 0.5,
-            ),
+      height: d.tasks.length * cellH + addFooterH,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: d.dayCount * cellW,
+          height: d.tasks.length * cellH,
+          child: Stack(
+            clipBehavior: Clip.none,
             children: [
-              for (var ti = 0; ti < d.tasks.length; ti++)
-                TableRow(
-                  children: [
-                    for (var di = 0; di < d.dayCount; di++)
-                      scheduleGridCell(
-                        context: context,
-                        data: d,
-                        taskIndex: ti,
-                        dayIndex: di,
-                        labelCenterDays: labelCentersByRow[ti],
-                        gesturesHandledAbove: true,
-                      ),
-                  ],
+              Table(
+                defaultColumnWidth: FixedColumnWidth(cellW),
+                border: TableBorder.all(
+                  color: cs.outlineVariant.withValues(alpha: 0.35),
+                  width: 0.5,
+                ),
+                children: [
+                  for (var ti = 0; ti < d.tasks.length; ti++)
+                    TableRow(
+                      children: [
+                        for (var di = 0; di < d.dayCount; di++)
+                          scheduleGridCell(
+                            context: context,
+                            data: d,
+                            taskIndex: ti,
+                            dayIndex: di,
+                            labelCenterDays: labelCentersByRow[ti],
+                            gesturesHandledAbove: true,
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+              if (!readOnly)
+                Positioned.fill(
+                  child: Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: onStickyPointerDown,
+                    onPointerMove: onStickyPointerMove,
+                    onPointerUp: onStickyPointerUp,
+                    onPointerCancel: (_) => onStickyPointerCancel(),
+                  ),
                 ),
             ],
           ),
-          if (!readOnly)
-            Positioned.fill(
-              child: Listener(
-                behavior: HitTestBehavior.translucent,
-                onPointerDown: onStickyPointerDown,
-                onPointerMove: onStickyPointerMove,
-                onPointerUp: onStickyPointerUp,
-                onPointerCancel: (_) => onStickyPointerCancel(),
-              ),
-            ),
-        ],
+        ),
       ),
     );
 
@@ -140,28 +151,32 @@ class ProcessScheduleStickyScrollChart extends StatelessWidget {
             children: [
               SizedBox(
                 width: ProcessScheduleChartDim.leftColW(context),
-                child: Column(
+                child: Stack(
                   children: [
-                    Expanded(
-                      child: ListView.builder(
-                        controller: vLeft,
-                        physics: const ClampingScrollPhysics(),
-                        itemCount: d.tasks.length,
-                        itemExtent: ProcessScheduleChartDim.cellH(context),
-                        itemBuilder: (ctx, i) => onTaskNameChanged == null
-                            ? taskLabelCell(context, d.tasks[i])
-                            : EditableTaskLabelCell(
-                                row: d.tasks[i],
-                                readOnly: readOnly,
-                                onNameCommitted: (name) =>
-                                    onTaskNameChanged!(i, name),
-                              ),
-                      ),
+                    ListView.builder(
+                      controller: vLeft,
+                      padding: EdgeInsets.only(bottom: addFooterH),
+                      physics: const ClampingScrollPhysics(),
+                      itemCount: d.tasks.length,
+                      itemExtent: cellH,
+                      itemBuilder: (ctx, i) => onTaskNameChanged == null
+                          ? taskLabelCell(context, d.tasks[i])
+                          : EditableTaskLabelCell(
+                              row: d.tasks[i],
+                              readOnly: readOnly,
+                              onNameCommitted: (name) =>
+                                  onTaskNameChanged!(i, name),
+                            ),
                     ),
                     if (onAddProcess != null)
-                      _ProcessListAddButton(
-                        onPressed: onAddProcess!,
-                        colorScheme: cs,
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: _ProcessListAddButton(
+                          onPressed: onAddProcess!,
+                          colorScheme: cs,
+                        ),
                       ),
                   ],
                 ),
@@ -211,16 +226,25 @@ class _ProcessListAddButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final cellH = ProcessScheduleChartDim.cellH(context);
     return Material(
-      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.92),
       child: InkWell(
         onTap: onPressed,
-        child: SizedBox(
-          height: cellH,
-          child: Center(
-            child: Icon(
-              Icons.add_rounded,
-              color: colorScheme.primary,
-              size: context.rsi(26),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+              ),
+            ),
+          ),
+          child: SizedBox(
+            height: cellH,
+            child: Center(
+              child: Icon(
+                Icons.add_rounded,
+                color: colorScheme.primary,
+                size: context.rsi(26),
+              ),
             ),
           ),
         ),
@@ -268,9 +292,13 @@ class ProcessScheduleOverviewChart extends StatelessWidget {
     final d = data;
     final cellW = ProcessScheduleChartDim.cellW(context);
     final cellH = ProcessScheduleChartDim.cellH(context);
+    final addFooterH = ProcessScheduleChartDim.addProcessFooterH(
+      context,
+      visible: onAddProcess != null,
+    );
     return SizedBox(
       width: chartContentW(context, d),
-      height: chartContentH(context, d) + (onAddProcess != null ? cellH : 0),
+      height: chartContentH(context, d) + addFooterH,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -316,11 +344,15 @@ class ProcessScheduleOverviewChart extends StatelessWidget {
                                     onTaskNameChanged!(ti, name),
                               ),
                       ),
-                    if (onAddProcess != null)
+                    if (onAddProcess != null) ...[
+                      SizedBox(
+                        height: ProcessScheduleChartDim.addProcessGap(context),
+                      ),
                       _ProcessListAddButton(
                         onPressed: onAddProcess!,
                         colorScheme: cs,
                       ),
+                    ],
                   ],
                 ),
               ),

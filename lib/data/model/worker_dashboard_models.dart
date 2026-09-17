@@ -43,6 +43,7 @@ class WorkerDashboardWorkDay {
     required this.outstandingAmount,
     required this.instructionPreview,
     this.instructionBlocks = const [],
+    this.individualInstructionBlocks = const [],
     this.placeComplete = -1,
   });
 
@@ -58,7 +59,7 @@ class WorkerDashboardWorkDay {
             j.containsKey('individualInstructionBlocks');
     final site = parseSiteInstructionBlocks(j);
     final process = parseProcessInstructionBlocks(j);
-    final individual = hasExplicitIndividual
+    final individualParsed = hasExplicitIndividual
         ? parseIndividualInstructionBlocks(j)
         : const <WorkerAnnouncementBlock>[];
     final mergedRaw = parseWorkerAnnouncementBlockList(
@@ -66,6 +67,7 @@ class WorkerDashboardWorkDay {
           j['work_instruction_blocks'] ??
           j['instructionBlocks'],
     );
+    final individual = hasExplicitIndividual ? individualParsed : mergedRaw;
     final resolved = mergeWorkInstructionLayers(
       site: site,
       process: process,
@@ -95,6 +97,7 @@ class WorkerDashboardWorkDay {
       outstandingAmount: outstanding,
       instructionPreview: rawPreview == null ? '' : rawPreview.toString(),
       instructionBlocks: resolved,
+      individualInstructionBlocks: individual,
       placeComplete: placeComplete,
     );
   }
@@ -122,17 +125,17 @@ class WorkerDashboardWorkDay {
   final String workrole;
   final int dailywage;
 
-  /// 1 → 지급 완료 등(서버 정의와 동일)
-  final int paid;
+  final bool paid;
   final int earnedAmount;
   final int outstandingAmount;
   final String instructionPreview;
   final List<WorkerAnnouncementBlock> instructionBlocks;
+  final List<WorkerAnnouncementBlock> individualInstructionBlocks;
 
   /// 현장 `pcomplete`. 모르면 -1.
   final int placeComplete;
 
-  bool get paidComplete => paid == 1;
+  bool get paidComplete => paid;
 
   /// `YYYY-MM-DD` 접두만
   String get dateKey {
@@ -303,10 +306,10 @@ String? _firstString(Map<String, dynamic> m, List<String> keys) {
   return null;
 }
 
-int _parsePaidFlag(Map<String, dynamic> j) {
+bool _parsePaidFlag(Map<String, dynamic> j) {
   final b = saBool(j['paid']);
-  if (b != null) return b ? 1 : 0;
-  return _firstInt(j, ['paid', 'is_paid']) ?? 0;
+  if (b != null) return b;
+  return saBool(j['is_paid']) ?? false;
 }
 
 List<WorkerDashboardWorkDay> _parseWorkDaysList(Object? raw) {

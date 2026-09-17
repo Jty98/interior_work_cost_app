@@ -158,6 +158,9 @@ class _ArchivedPlacesManagementScreenState
       context: context,
       placeName: place.pname,
       permanentOnly: true,
+      permanentEnabled: !place.hasLikelyPermanentDeleteDependencies,
+      permanentDisabledReason:
+          '이 현장은 인력/비용/수익 데이터가 남아 있어 영구 삭제할 수 없습니다.',
       onDelete: ({required bool permanent}) async {
         await ref.read(placeUseCaseProvider).deletePlace(
               pid,

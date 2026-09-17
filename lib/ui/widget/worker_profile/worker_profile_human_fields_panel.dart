@@ -10,6 +10,7 @@ import 'package:w0001/presentation/viewmodel/worker_rank_wage_settings_providers
 import 'package:w0001/ui/screen/0_auth/widgets/worker_skills_editor.dart';
 import 'package:w0001/ui/widget/human_picker/human_picker_skill_panel.dart';
 import 'package:w0001/ui/widget/worker_profile/worker_profile_info_row.dart';
+import 'package:w0001/util/human_korean_age.dart';
 import 'package:w0001/util/funtions.dart';
 import 'package:w0001/util/responsive_layout.dart';
 import 'package:w0001/util/worker_skills_display.dart';
@@ -198,6 +199,10 @@ class _WorkerProfileHumanFieldsPanelState
             value: _rankLabel(
               human.workerRank.isNotEmpty ? human.workerRank : (siteRank ?? ''),
             ),
+          ),
+          WorkerProfileInfoRow(
+            label: '만나이',
+            value: humanKoreanAgeLabel(human.hnumber),
           ),
           if (human.displayPrimarySpecialty?.trim().isNotEmpty == true) ...[
             SizedBox(height: context.rsi(8)),

@@ -530,7 +530,7 @@ class _PlaceMemberInviteSheetState
         .where(
           (w) =>
               w.canBePlaceMember &&
-              w.hdelete == 0 &&
+              !w.hdelete &&
               w.uid != null &&
               !widget.excludeUids.contains(w.uid),
         )

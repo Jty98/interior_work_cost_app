@@ -121,7 +121,7 @@ abstract class SuperAdminRemoteRepository {
   Future<WorkCostRead> workCostGet(int wid);
   Future<WorkCostRead> workCostCreate(Map<String, dynamic> body);
   Future<WorkCostRead> workCostPatch(int wid, Map<String, dynamic> body);
-  Future<void> workCostCompletePatch(int wid, int wcomplete);
+  Future<void> workCostCompletePatch(int wid, bool wcomplete);
   Future<void> workCostDelete(int wid);
 
   // Material costs

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:w0001/access/user_role_access.dart';
 import 'package:w0001/data/model/place_info_model.dart';
 import 'package:w0001/data/model/remote/super_admin_dtos.dart';
+import 'package:w0001/data/model/worker_announcement_models.dart';
+import 'package:w0001/data/datasources/local/work_instruction_place_storage.dart';
 import 'package:w0001/data/datasources/remote/http_client.dart';
 import 'package:w0001/data/model/worker_dashboard_models.dart';
 import 'package:w0001/presentation/viewmodel/auth_providers.dart';
@@ -68,7 +70,7 @@ List<PlaceWorkDayRead> _dayRosterDistinctForPlace({
 Map<int, String> _humanDirectoryNameByHid(Iterable<HumanRead> humans) {
   final m = <int, String>{};
   for (final h in humans) {
-    if (h.hdelete != 0) continue;
+    if (h.hdelete) continue;
     final n = h.hname.trim();
     if (n.isEmpty) continue;
     m[h.hid] = n;
@@ -216,6 +218,30 @@ class _PlaceWorkerInstructionDaySheetBody extends ConsumerStatefulWidget {
 class _PlaceWorkerInstructionDaySheetBodyState
     extends ConsumerState<_PlaceWorkerInstructionDaySheetBody> {
   Future<_RosterDeps>? _rosterOnce;
+  late final Future<List<WorkerAnnouncementBlock>> _overallFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _overallFuture = _loadOverall();
+  }
+
+  Future<List<WorkerAnnouncementBlock>> _loadOverall() async {
+    final pid = widget.place.pid;
+    if (pid == null || pid <= 0) return const [];
+    try {
+      final bundle = await ref
+          .read(superAdminRemoteUseCaseProvider)
+          .placeWorkDayInstructionBundle(
+            pid: pid,
+            workdate: kPlaceOverallInstructionWorkdate,
+          );
+      if (bundle.siteInstructionBlocks.isNotEmpty) {
+        return bundle.siteInstructionBlocks;
+      }
+    } catch (_) {}
+    return WorkInstructionPlaceStorage.loadOverall(pid);
+  }
 
   Future<_RosterDeps> _rosterFuture() {
     if (_rosterOnce != null) return _rosterOnce!;
@@ -262,8 +288,6 @@ class _PlaceWorkerInstructionDaySheetBodyState
 
   @override
   Widget build(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
     final bottom = MediaQuery.paddingOf(context).bottom;
 
     final viewerUnameTrimmed =
@@ -292,116 +316,127 @@ class _PlaceWorkerInstructionDaySheetBodyState
         final headerRole = widget.filtered.isNotEmpty
             ? widget.filtered.first.workrole.trim()
             : '';
-
-        return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            context.rs(20),
-            context.rs(4),
-            context.rs(20),
-            context.rs(20) + bottom,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AssignmentInstructionSheetHeader(
-                placeName: widget.place.pname,
-                workrole: headerRole,
-                dateLabel: assignmentInstructionDateLabel(widget.day),
-                placeAddress: widget.place.paddress.trim(),
+        final isMine = widget.workerHid != null;
+        final personalTargets = <WorkInstructionPersonalTarget>[
+          for (var i = 0; i < widget.filtered.length; i++)
+            WorkInstructionPersonalTarget(
+              id: '${widget.filtered[i].pwdid}:${widget.filtered[i].hid}:$i',
+              chipLabel: () {
+                final r = widget.filtered[i];
+                final role = r.workrole.trim();
+                final name = _placeWorkerDisplayNameForHid(
+                  r.hid,
+                  namesByHid: namesByHid,
+                  viewerHid: widget.workerHid,
+                  viewerUnameTrimmed: viewerUnameTrimmed,
+                );
+                if (isMine) {
+                  return widget.filtered.length > 1 && role.isNotEmpty
+                      ? '내 지시 · $role'
+                      : '내 지시';
+                }
+                return role.isEmpty ? name : '$name · $role';
+              }(),
+              blocks: resolvePersonalInstructionBlocks(
+                individual: widget.filtered[i].individualInstructionBlocks,
+                instructionBlocks: widget.filtered[i].instructionBlocks,
               ),
-              rsV(context, 16),
-              if (mgmtPeerBand) ...[
-                AssignmentPeerHorizontalStrip(
-                  sectionTitle: rosterTitle,
-                  loading: loading,
-                  entries: [
-                    for (final r in widget.rosterOthers)
-                      AssignmentPeerChipData(
-                        name: _placeWorkerDisplayNameForHid(
-                          r.hid,
-                          namesByHid: namesByHid,
-                          viewerHid: widget.workerHid,
-                          viewerUnameTrimmed: viewerUnameTrimmed,
-                        ),
-                        roleLine: r.workrole.trim().isEmpty
-                            ? '역할 미정'
-                            : r.workrole.trim(),
-                        tooltip: '인력 번호 · ${r.hid}',
+              workrole: widget.filtered[i].workrole.trim().isEmpty
+                  ? null
+                  : widget.filtered[i].workrole.trim(),
+              cardTitle: isMine
+                  ? '내 지시'
+                  : _placeWorkerDisplayNameForHid(
+                      widget.filtered[i].hid,
+                      namesByHid: namesByHid,
+                      viewerHid: widget.workerHid,
+                      viewerUnameTrimmed: viewerUnameTrimmed,
+                    ),
+              forceVisible: isMine,
+            ),
+        ];
+        final sheetH = MediaQuery.sizeOf(context).height * 0.92;
+
+        return FutureBuilder<List<WorkerAnnouncementBlock>>(
+          future: _overallFuture,
+          builder: (context, overallSnap) {
+            final overall =
+                overallSnap.data ?? const <WorkerAnnouncementBlock>[];
+            return SizedBox(
+              height: sheetH,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  context.rs(16),
+                  context.rs(2),
+                  context.rs(16),
+                  context.rs(12) + bottom,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AssignmentInstructionSheetHeader(
+                      placeName: widget.place.pname,
+                      workrole: headerRole,
+                      dateLabel: assignmentInstructionDateLabel(widget.day),
+                      placeAddress: widget.place.paddress.trim(),
+                      compact: true,
+                    ),
+                    rsV(context, 8),
+                    if (mgmtPeerBand) ...[
+                      AssignmentPeerHorizontalStrip(
+                        sectionTitle: rosterTitle,
+                        loading: loading,
+                        compact: true,
+                        entries: [
+                          for (final r in widget.rosterOthers)
+                            AssignmentPeerChipData(
+                              name: _placeWorkerDisplayNameForHid(
+                                r.hid,
+                                namesByHid: namesByHid,
+                                viewerHid: widget.workerHid,
+                                viewerUnameTrimmed: viewerUnameTrimmed,
+                              ),
+                              roleLine: r.workrole.trim().isEmpty
+                                  ? '역할 미정'
+                                  : r.workrole.trim(),
+                              tooltip: '인력 번호 · ${r.hid}',
+                            ),
+                        ],
                       ),
+                      rsV(context, 8),
+                    ],
+                    if (workerPeerBand) ...[
+                      AssignmentPeerHorizontalStrip(
+                        sectionTitle: rosterTitle,
+                        loading: loading,
+                        compact: true,
+                        errorLine: deps?.coworkers?.errorLine,
+                        entries: [
+                          for (final c in coworkerPeersFiltered)
+                            AssignmentPeerChipData(
+                              name: c.workerName.trim().isEmpty
+                                  ? '이름 없음'
+                                  : c.workerName.trim(),
+                              roleLine: c.workrole.trim().isEmpty
+                                  ? '역할 미정'
+                                  : c.workrole.trim(),
+                              tooltip: '인력 번호 ${c.hid}',
+                            ),
+                        ],
+                      ),
+                      rsV(context, 8),
+                    ],
+                    Expanded(
+                      child: WorkInstructionLayeredSheetPane(
+                        overallBlocks: overall,
+                        personalTargets: personalTargets,
+                      ),
+                    ),
                   ],
                 ),
-                rsV(context, 16),
-              ],
-              if (workerPeerBand) ...[
-                AssignmentPeerHorizontalStrip(
-                  sectionTitle: rosterTitle,
-                  loading: loading,
-                  errorLine: deps?.coworkers?.errorLine,
-                  entries: [
-                    for (final c in coworkerPeersFiltered)
-                      AssignmentPeerChipData(
-                        name: c.workerName.trim().isEmpty
-                            ? '이름 없음'
-                            : c.workerName.trim(),
-                        roleLine: c.workrole.trim().isEmpty
-                            ? '역할 미정'
-                            : c.workrole.trim(),
-                        tooltip: '인력 번호 ${c.hid}',
-                      ),
-                  ],
-                ),
-                rsV(context, 16),
-              ],
-              if (widget.filtered.isEmpty)
-                AppInsetTile(
-                  padding: ResponsiveLayout.symmetric(
-                    context,
-                    horizontal: 18,
-                    vertical: 22,
-                  ),
-                  child: Text(
-                    widget.workerHid != null
-                        ? '이 날짜에 나에게 배정된 투입이 없거나, 표시할 작업 내용이 없습니다.'
-                        : '이 날짜에는 이 현장 투입 기록이 없습니다.',
-                    textAlign: TextAlign.center,
-                    style: tt.bodyLarge?.copyWith(
-                      color: cs.onSurfaceVariant,
-                      height: 1.45,
-                    ),
-                  ),
-                )
-              else ...[
-                for (var i = 0; i < widget.filtered.length; i++) ...[
-                  if (i > 0) rsV(context, 12),
-                  AssignmentInstructionDetailCard.fromPlaceWorkerRow(
-                    instructionBlocks: resolveAssignmentInstructionBlocks(
-                      instructionBlocks:
-                          widget.filtered[i].resolvedInstructionBlocks,
-                    ),
-                    workrole: widget.filtered[i].workrole,
-                    slotLabelAboveWork: widget.filtered.length > 1
-                        ? () {
-                            final role = widget.filtered[i].workrole.trim();
-                            final roleLabel = role.isEmpty ? '공정 미정' : role;
-                            if (widget.workerHid != null) {
-                              return '나의 배정 · ${i + 1}/${widget.filtered.length}';
-                            }
-                            final name = _placeWorkerDisplayNameForHid(
-                              widget.filtered[i].hid,
-                              namesByHid: namesByHid,
-                              viewerHid: widget.workerHid,
-                              viewerUnameTrimmed: viewerUnameTrimmed,
-                            );
-                            return '$name · $roleLabel';
-                          }()
-                        : (widget.workerHid != null ? '나의 배정' : null),
-                    quillViewportHeight:
-                        assignmentInstructionSheetQuillHeight(context),
-                  ),
-                ],
-              ],
-            ],
-          ),
+              ),
+            );
+          },
         );
       },
     );
@@ -606,175 +641,182 @@ class _PlaceWorkerInstructionWeekPeekState
                   height: context.rs(86),
                   child: snap.connectionState != ConnectionState.done
                       ? Skeletonizer(
-                        enabled: true,
-                        child: Padding(
-                          padding: ResponsiveLayout.symmetric(context,
-                              horizontal: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                '작업 내용',
-                                style: tt.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w800,
+                          enabled: true,
+                          child: Padding(
+                            padding: ResponsiveLayout.symmetric(context,
+                                horizontal: 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  '작업 내용',
+                                  style: tt.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
-                              ),
-                              rsV(context, 8),
-                              Text(
-                                '불러오는 중입니다.',
-                                style: tt.bodySmall?.copyWith(height: 1.3),
-                              ),
-                            ],
+                                rsV(context, 8),
+                                Text(
+                                  '불러오는 중입니다.',
+                                  style: tt.bodySmall?.copyWith(height: 1.3),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      )
+                        )
                       : snap.hasError
                           ? Center(
-                            child: Text(
-                              '불러오지 못했습니다.',
-                              textAlign: TextAlign.center,
-                              style: tt.labelSmall?.copyWith(
-                                color: cs.onSurfaceVariant,
-                                fontWeight: FontWeight.w600,
+                              child: Text(
+                                '불러오지 못했습니다.',
+                                textAlign: TextAlign.center,
+                                style: tt.labelSmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ),
-                          )
+                            )
                           : PageView.builder(
-                            controller: _pageController,
-                            onPageChanged: (page) =>
-                                setState(() => _stripPageIndex = page),
-                            itemBuilder: (context, page) {
-                              final start = _mondayAtPage(page);
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: List.generate(7, (i) {
-                                  final d = start.add(Duration(days: i));
-                                  final key = _ymd(d);
-                                  final has = dotKeys.contains(key);
-                                  final sel = _sameDay(d, _selected);
-                                  // 월=1, 화=2, ..., 토=6, 일=7
-                                  final isWeekend =
-                                      d.weekday == 6 || d.weekday == 7;
-                                  final isSaturday = d.weekday == 6;
-                                  final isSunday = d.weekday == 7;
-                                  // 월~금: 0~4, 토: 5, 일: 6
-                                  final wd = _weekdayKo[i];
+                              controller: _pageController,
+                              onPageChanged: (page) =>
+                                  setState(() => _stripPageIndex = page),
+                              itemBuilder: (context, page) {
+                                final start = _mondayAtPage(page);
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: List.generate(7, (i) {
+                                    final d = start.add(Duration(days: i));
+                                    final key = _ymd(d);
+                                    final has = dotKeys.contains(key);
+                                    final sel = _sameDay(d, _selected);
+                                    // 월=1, 화=2, ..., 토=6, 일=7
+                                    final isWeekend =
+                                        d.weekday == 6 || d.weekday == 7;
+                                    final isSaturday = d.weekday == 6;
+                                    final isSunday = d.weekday == 7;
+                                    // 월~금: 0~4, 토: 5, 일: 6
+                                    final wd = _weekdayKo[i];
 
-                                  return Expanded(
-                                    child: Material(
-                                      color: Colors.transparent,
-                                      child: InkWell(
-                                        onTap: () => _openInstructionSheet(
-                                          d,
-                                          snap.data ??
-                                              const <PlaceWorkDayRead>[],
-                                          workerHid,
-                                        ),
-                                        borderRadius: BorderRadius.circular(
-                                            context.rs(8)),
-                                        child: Padding(
-                                          padding: ResponsiveLayout.symmetric(
-                                            context,
-                                            vertical: 4,
+                                    return Expanded(
+                                      child: Material(
+                                        color: Colors.transparent,
+                                        child: InkWell(
+                                          onTap: () => _openInstructionSheet(
+                                            d,
+                                            snap.data ??
+                                                const <PlaceWorkDayRead>[],
+                                            workerHid,
                                           ),
-                                          child: Column(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                wd,
-                                                style: tt.labelSmall?.copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                  color: isSaturday
-                                                      ? Colors.blue.shade700
-                                                      : isSunday
-                                                          ? Colors.red.shade700
-                                                          : cs.onSurfaceVariant,
-                                                ),
-                                              ),
-                                              rsV(context, 2),
-                                              AnimatedContainer(
-                                                duration: const Duration(
-                                                    milliseconds: 150),
-                                                width: context.rs(28),
-                                                height: context.rs(28),
-                                                alignment: Alignment.center,
-                                                decoration: BoxDecoration(
-                                                  color: has
-                                                      ? cs.tertiary.withValues(
-                                                          alpha: 0.2)
-                                                      : sel
-                                                          ? cs.primary
-                                                              .withValues(
-                                                                  alpha: 0.16)
-                                                          : isWeekend
-                                                              ? cs.appMutedFill
-                                                              : Colors
-                                                                  .transparent,
-                                                  shape: BoxShape.circle,
-                                                  border: Border.all(
-                                                    color: has
-                                                        ? cs.tertiary
-                                                        : sel
-                                                            ? cs.primary
-                                                            : cs.outlineVariant
-                                                                .withValues(
-                                                                    alpha: 0.5),
-                                                    width: has
-                                                        ? 1.6
-                                                        : sel
-                                                            ? 1.4
-                                                            : 0.8,
+                                          borderRadius: BorderRadius.circular(
+                                              context.rs(8)),
+                                          child: Padding(
+                                            padding: ResponsiveLayout.symmetric(
+                                              context,
+                                              vertical: 4,
+                                            ),
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  wd,
+                                                  style:
+                                                      tt.labelSmall?.copyWith(
+                                                    fontWeight: FontWeight.w700,
+                                                    color: isSaturday
+                                                        ? Colors.blue.shade700
+                                                        : isSunday
+                                                            ? Colors
+                                                                .red.shade700
+                                                            : cs.onSurfaceVariant,
                                                   ),
                                                 ),
-                                                child: FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  child: Text(
-                                                    '${d.day}',
-                                                    maxLines: 1,
-                                                    style:
-                                                        tt.bodyMedium?.copyWith(
-                                                      fontWeight: has
-                                                          ? FontWeight.w900
-                                                          : FontWeight.w800,
-                                                      height: 1.0,
+                                                rsV(context, 2),
+                                                AnimatedContainer(
+                                                  duration: const Duration(
+                                                      milliseconds: 150),
+                                                  width: context.rs(28),
+                                                  height: context.rs(28),
+                                                  alignment: Alignment.center,
+                                                  decoration: BoxDecoration(
+                                                    color: has
+                                                        ? cs.tertiary
+                                                            .withValues(
+                                                                alpha: 0.2)
+                                                        : sel
+                                                            ? cs.primary
+                                                                .withValues(
+                                                                    alpha: 0.16)
+                                                            : isWeekend
+                                                                ? cs
+                                                                    .appMutedFill
+                                                                : Colors
+                                                                    .transparent,
+                                                    shape: BoxShape.circle,
+                                                    border: Border.all(
                                                       color: has
                                                           ? cs.tertiary
                                                           : sel
                                                               ? cs.primary
-                                                              : isSaturday
-                                                                  ? Colors.blue
-                                                                      .shade700
-                                                                  : isSunday
-                                                                      ? Colors.red
-                                                                          .shade700
-                                                                      : cs.onSurface,
+                                                              : cs.outlineVariant
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.5),
+                                                      width: has
+                                                          ? 1.6
+                                                          : sel
+                                                              ? 1.4
+                                                              : 0.8,
+                                                    ),
+                                                  ),
+                                                  child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Text(
+                                                      '${d.day}',
+                                                      maxLines: 1,
+                                                      style: tt.bodyMedium
+                                                          ?.copyWith(
+                                                        fontWeight: has
+                                                            ? FontWeight.w900
+                                                            : FontWeight.w800,
+                                                        height: 1.0,
+                                                        color: has
+                                                            ? cs.tertiary
+                                                            : sel
+                                                                ? cs.primary
+                                                                : isSaturday
+                                                                    ? Colors
+                                                                        .blue
+                                                                        .shade700
+                                                                    : isSunday
+                                                                        ? Colors
+                                                                            .red
+                                                                            .shade700
+                                                                        : cs.onSurface,
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
-                                              ),
-                                              rsV(context, 4),
-                                              Container(
-                                                width: context.rs(5),
-                                                height: context.rs(5),
-                                                decoration: BoxDecoration(
-                                                  shape: BoxShape.circle,
-                                                  color: has
-                                                      ? cs.tertiary
-                                                      : Colors.transparent,
+                                                rsV(context, 4),
+                                                Container(
+                                                  width: context.rs(5),
+                                                  height: context.rs(5),
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    color: has
+                                                        ? cs.tertiary
+                                                        : Colors.transparent,
+                                                  ),
                                                 ),
-                                              ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  );
-                                }),
-                              );
-                            },
-                          ),
+                                    );
+                                  }),
+                                );
+                              },
+                            ),
                 ),
               ),
               if (anyDot)

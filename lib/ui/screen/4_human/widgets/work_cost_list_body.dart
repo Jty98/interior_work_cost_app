@@ -172,7 +172,7 @@ class WorkCostEntryTile extends ConsumerWidget {
     final state = ref.watch(workerProvider);
     final vm = ref.read(workerProvider.notifier);
     final cs = Theme.of(context).colorScheme;
-    final isPaid = element.wcomplete == 1;
+    final isPaid = element.wcomplete;
     final isIncompleteTab = listFilter == CompleteState.incomplete;
     final compact = ResponsiveLayout.isCompact(MediaQuery.sizeOf(context));
 

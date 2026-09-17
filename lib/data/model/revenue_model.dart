@@ -23,7 +23,9 @@ class RevenueModel {
       rname: map['rname'],
       rprice: map['rprice'],
       rorder: map['rorder'],
-      rdate: map['rdate'] ?? '',
+      rdate: (map['rdate'] == null || '${map['rdate']}'.trim() == '0')
+          ? ''
+          : '${map['rdate']}',
     );
   }
 }

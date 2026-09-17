@@ -171,7 +171,7 @@ class _WorkInstructionMentionFieldState
     final out = <HumanModel>[];
     for (final h in widget.members) {
       final hid = h.hid;
-      if (hid == null || hid <= 0 || h.hdelete != 0) continue;
+      if (hid == null || hid <= 0 || h.hdelete) continue;
       if (!seen.add(hid)) continue;
       if (q.isNotEmpty && !h.hname.toLowerCase().contains(q)) continue;
       out.add(h);

@@ -116,7 +116,7 @@ class _PlaceWorkforceScreenState extends ConsumerState<PlaceWorkforceScreen> {
   }
 
   List<HumanModel> _activeWorkers(List<HumanModel> humans) => humans
-      .where((h) => h.hid != null && h.hdelete == 0)
+      .where((h) => h.hid != null && !h.hdelete)
       .toList(growable: false);
 
   Future<void> _deleteRow(PlaceWorkDayRead row) async {

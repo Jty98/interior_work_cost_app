@@ -41,7 +41,7 @@ class HumanRepositoryImpl implements HumanRepository {
   }
 
   List<HumanModel> _sortAndMapHumans(List<HumanRead> list) {
-    final active = list.where((h) => h.hdelete == 0).toList();
+    final active = list.where((h) => !h.hdelete).toList();
     active.sort((a, b) {
       final c = b.hstar.compareTo(a.hstar);
       if (c != 0) return c;
@@ -52,13 +52,13 @@ class HumanRepositoryImpl implements HumanRepository {
 
   @override
   Future<List<HumanModel>> getAllWorkers() async {
-    final list = await _remote.humansQuery(const ListQuery(hdelete: 0));
+    final list = await _remote.humansQuery(const ListQuery(hdelete: false));
     return _sortAndMapHumans(list);
   }
 
   @override
   Future<List<HumanModel>> fetchAllWorkers(ListQuery query) async {
-    final q = query.hdelete == null ? query.copyWith(hdelete: 0) : query;
+    final q = query.hdelete == null ? query.copyWith(hdelete: false) : query;
     final items = await fetchAllListPages(fetchWorkersPage, q);
     items.sort((a, b) {
       final c = b.hstar.compareTo(a.hstar);
@@ -70,7 +70,7 @@ class HumanRepositoryImpl implements HumanRepository {
 
   @override
   Future<PagedResult<HumanModel>> fetchWorkersPage(ListQuery query) async {
-    final q = query.hdelete == null ? query.copyWith(hdelete: 0) : query;
+    final q = query.hdelete == null ? query.copyWith(hdelete: false) : query;
     final page = await _remote.humansQueryPage(q);
     return PagedResult(
       items: _sortAndMapHumans(page.items),
@@ -99,7 +99,7 @@ class HumanRepositoryImpl implements HumanRepository {
     return fetchWorkersPage(
       ListQuery(
         q: trimmed.isEmpty ? null : trimmed,
-        hdelete: 0,
+        hdelete: false,
         limit: limit,
         cursor: cursor,
       ),
@@ -114,7 +114,7 @@ class HumanRepositoryImpl implements HumanRepository {
 
   Map<String, dynamic> _humanWriteBody(
     HumanModel worker, {
-    int? hdelete,
+    bool? hdelete,
     bool forUpdate = false,
   }) {
     final body = <String, dynamic>{
@@ -129,12 +129,14 @@ class HumanRepositoryImpl implements HumanRepository {
     body['worker_rank'] = worker.workerRank.trim();
     body['career'] = CareerInputUtils.careerForApi(worker.career);
 
-    final hnumber = residentRegistrationForWrite(worker.hnumber);
-    if (hnumber != null) {
-      body['hnumber'] = hnumber;
-    } else if (!forUpdate) {
-      // 신규 등록 — 마스킹 값은 없고, 미완성 입력은 서버 검증에 맡긴다.
-      body['hnumber'] = worker.hnumber.trim();
+    // 앱 계정 연결 인력은 user_private.rrn_encrypted만 쓰고 human.hnumber는 비운다.
+    if (!humanIsLinkedAppMember(worker)) {
+      final hnumber = residentRegistrationForWrite(worker.hnumber);
+      if (hnumber != null) {
+        body['hnumber'] = hnumber;
+      } else if (!forUpdate) {
+        body['hnumber'] = worker.hnumber.trim();
+      }
     }
     // 수정 시 마스킹·미완성 주민번호는 필드를 보내지 않아 기존 값을 유지한다.
 
@@ -148,7 +150,7 @@ class HumanRepositoryImpl implements HumanRepository {
   @override
   Future<HumanModel> addWorker(HumanModel worker) async {
     final created = await _remote.humanCreate(
-      _humanWriteBody(worker, hdelete: 0),
+      _humanWriteBody(worker, hdelete: false),
     );
     if (created.hid > 0) {
       final fresh = await _remote.humanGet(created.hid);
@@ -221,7 +223,7 @@ class HumanRepositoryImpl implements HumanRepository {
     final rows = hids
         .map((id) => hMap[id])
         .whereType<HumanRead>()
-        .where((h) => h.hdelete == 0)
+        .where((h) => !h.hdelete)
         .toList();
     rows.sort((a, b) => a.hname.compareTo(b.hname));
     return rows.map((h) => h.hid).toList();

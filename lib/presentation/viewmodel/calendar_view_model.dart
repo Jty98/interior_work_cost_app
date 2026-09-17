@@ -13,6 +13,7 @@ import 'package:w0001/data/repository/calendar_impl.dart';
 import 'package:w0001/domain/repository/calendar_abst.dart';
 import 'package:w0001/domain/use_case/calendar_use_case.dart';
 import 'package:w0001/enums.dart';
+import 'package:w0001/data/datasources/remote/http_client.dart';
 import 'package:w0001/data/datasources/remote/list_query.dart';
 import 'package:w0001/data/mappers/remote_mappers.dart';
 import 'package:w0001/presentation/viewmodel/dashboard_remote_providers.dart';
@@ -161,6 +162,16 @@ class CalendarViewModel extends Notifier<CalendarState> {
 
   final _dayCostCache = <String, _CalendarDayCostCacheEntry>{};
   int _dayCostFetchGeneration = 0;
+  final _removedCostKeys = <String>{};
+
+  String _costKey(String category, int id) => '$category:$id';
+
+  List<TotalCostModel> _withoutRemovedCosts(List<TotalCostModel> list) {
+    if (_removedCostKeys.isEmpty) return list;
+    return list
+        .where((e) => !_removedCostKeys.contains(_costKey(e.category, e.id)))
+        .toList(growable: false);
+  }
 
   final _loadedMarkerRangeKeys = <String>{};
   final _markerByDay = <String, ({bool sch, bool work})>{};
@@ -261,7 +272,7 @@ class CalendarViewModel extends Notifier<CalendarState> {
             .toList();
       case FilterType.notPay:
         return state.totalCostList
-            .where((element) => element.wcomplete == 0)
+            .where((element) => element.wcomplete == false)
             .toList();
       default:
         return state.totalCostList
@@ -327,9 +338,9 @@ class CalendarViewModel extends Notifier<CalendarState> {
     for (final e in state.totalCostList.where((m) => m.pname == pname)) {
       if (e.category == 'w') {
         work += e.price;
-        if (e.wcomplete == 0) {
+        if (e.wcomplete == false) {
           unpaid += e.price;
-        } else if (e.wcomplete == 1) {
+        } else if (e.wcomplete == true) {
           paid += e.price;
         }
       } else {
@@ -472,8 +483,17 @@ class CalendarViewModel extends Notifier<CalendarState> {
                 ? null
                 : CalendarDayCostTotals.fromItems(page.items)),
       );
-      _dayCostCache[key] = entry;
-      _applyDayCostCache(day, entry);
+      _removedCostKeys.removeWhere(
+        (k) => !entry.items.any((e) => _costKey(e.category, e.id) == k),
+      );
+      final visible = _CalendarDayCostCacheEntry(
+        items: _withoutRemovedCosts(entry.items),
+        hasMore: entry.hasMore,
+        nextCursor: entry.nextCursor,
+        totals: entry.totals,
+      );
+      _dayCostCache[key] = visible;
+      _applyDayCostCache(day, visible);
     } catch (e, st) {
       if (kDebugMode) {
         debugPrint('calendar day costs failed: $e\n$st');
@@ -567,10 +587,29 @@ class CalendarViewModel extends Notifier<CalendarState> {
   }
 
   Future<void> deleteCost(String category, int id) async {
-    if (category == 'w') {
-      await _workCostUseCase.deleteWorkCost(id);
-    } else {
-      await _materialCostUseCase.deleteMaterialCost(id);
+    _removeCostFromState(id: id, category: category);
+    try {
+      if (category == 'w') {
+        await _workCostUseCase.deleteWorkCost(id);
+      } else {
+        await _materialCostUseCase.deleteMaterialCost(id);
+      }
+    } catch (e) {
+      if (httpErrorIsNotFound(e)) {
+        await _syncLikeFetchAllData(
+          kind: category == 'w'
+              ? DataChangeKind.workCost
+              : DataChangeKind.materialCost,
+        );
+        return;
+      }
+      _removedCostKeys.remove(_costKey(category, id));
+      await _syncLikeFetchAllData(
+        kind: category == 'w'
+            ? DataChangeKind.workCost
+            : DataChangeKind.materialCost,
+      );
+      rethrow;
     }
     await _syncLikeFetchAllData(
       kind: category == 'w'
@@ -596,8 +635,38 @@ class CalendarViewModel extends Notifier<CalendarState> {
     required int wid,
     int? pwdid,
   }) async {
-    await _workCostUseCase.deleteWorkCostLinked(wid: wid, pwdid: pwdid);
+    _removeCostFromState(id: wid, category: 'w');
+    try {
+      await _workCostUseCase.deleteWorkCostLinked(wid: wid, pwdid: pwdid);
+    } catch (e) {
+      if (httpErrorIsNotFound(e)) {
+        await _syncLikeFetchAllData(kind: DataChangeKind.workCost);
+        return;
+      }
+      _removedCostKeys.remove(_costKey('w', wid));
+      await _syncLikeFetchAllData(kind: DataChangeKind.workCost);
+      rethrow;
+    }
     await _syncLikeFetchAllData(kind: DataChangeKind.workCost);
+  }
+
+  void _removeCostFromState({
+    required int id,
+    required String category,
+  }) {
+    _removedCostKeys.add(_costKey(category, id));
+    final next = _withoutRemovedCosts(state.totalCostList);
+    state = state.copyWith(totalCostList: next);
+    final key = dateKeyYmd(state.focusedDay);
+    final cached = _dayCostCache[key];
+    if (cached != null) {
+      _dayCostCache[key] = _CalendarDayCostCacheEntry(
+        items: next,
+        hasMore: cached.hasMore,
+        nextCursor: cached.nextCursor,
+        totals: cached.totals,
+      );
+    }
   }
 
   Future<void> unassignSameDayPlaceFromWorkCost(TotalCostModel item) async {
@@ -654,10 +723,10 @@ class CalendarViewModel extends Notifier<CalendarState> {
     return true;
   }
 
-  Future<String> updateWComplete(int wcomplete, int id) async {
+  Future<String> updateWComplete(bool wcomplete, int id) async {
     await _workCostUseCase.toggleWorkCostCompletionStatus(wcomplete, id);
     await _syncLikeFetchAllData(kind: DataChangeKind.workCost);
-    return wcomplete == 1 ? '미지급으로 변경되었습니다.' : '완료로 변경되었습니다.';
+    return wcomplete ? '미지급으로 변경되었습니다.' : '완료로 변경되었습니다.';
   }
 
   void categoryChangeAction(String value) {

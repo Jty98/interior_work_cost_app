@@ -1134,7 +1134,7 @@ class _PlaceWorkforceEditorSheetState
           'hid': h,
           'workdate': dk,
           'dailywage': w,
-          'paid': 0,
+          'paid': false,
           'workrole': roleRaw,
         };
         if (hasInstruction) {
@@ -1185,7 +1185,7 @@ class _PlaceWorkforceEditorSheetState
               'hid': h,
               'workdate': dk,
               'dailywage': w,
-              'paid': 0,
+              'paid': false,
               'workrole': roleRaw,
               PlaceWorkDayFields.acknowledgeTroublePair: true,
             };

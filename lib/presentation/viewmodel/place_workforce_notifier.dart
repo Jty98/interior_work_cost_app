@@ -30,7 +30,7 @@ List<HumanModel> humanModelsFromPlaceWorkRows(List<PlaceWorkDayRead> rows) {
       hdailyWage: r.dailywage,
       hdefaultRole: role,
       hstar: 0,
-      hdelete: 0,
+      hdelete: false,
     );
   }).toList(growable: false);
   list.sort((a, b) => a.hname.compareTo(b.hname));

@@ -1,8 +1,10 @@
 import 'dart:async' show unawaited;
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:w0001/data/datasources/local/work_instruction_place_storage.dart';
 import 'package:w0001/data/datasources/local/work_instruction_recent_storage.dart';
 import 'package:w0001/data/model/bulk_workforce_assignment.dart';
 import 'package:w0001/data/model/human_model.dart';
@@ -11,7 +13,9 @@ import 'package:w0001/data/model/remote/super_admin_dtos.dart';
 import 'package:w0001/data/model/worker_announcement_models.dart';
 import 'package:w0001/domain/data_change_event.dart';
 import 'package:w0001/domain/place_work_day_cross_place_conflict.dart';
+import 'package:w0001/domain/process_schedule/process_schedule_editor.dart';
 import 'package:w0001/domain/process_schedule/process_schedule_models.dart';
+import 'package:w0001/domain/process_schedule/process_schedule_palette.dart';
 import 'package:w0001/navigation/shell_back_navigation.dart';
 import 'package:w0001/presentation/viewmodel/place_detail_view_model.dart'
     show workCostUseCaseProvider;
@@ -19,10 +23,12 @@ import 'package:w0001/presentation/viewmodel/place_list_view_model.dart';
 import 'package:w0001/presentation/viewmodel/place_members_providers.dart';
 import 'package:w0001/presentation/viewmodel/place_workforce_notifier.dart';
 import 'package:w0001/presentation/viewmodel/super_admin_remote_providers.dart';
+import 'package:w0001/presentation/viewmodel/work_instruction_place_storage_providers.dart';
 import 'package:w0001/ui/screen/5_place/widgets/cross_place_workday_conflict_dialog.dart';
 import 'package:w0001/ui/screen/5_place/widgets/place_work_instruction_editor_sheet.dart';
 import 'package:w0001/ui/screen/5_place/workforce_bulk_assignment/assignment_logic.dart';
 import 'package:w0001/ui/screen/5_place/workforce_bulk_assignment/post_save_sync.dart';
+import 'package:w0001/ui/screen/announcements/work_instruction_process_section_embed.dart';
 import 'package:w0001/ui/screen/announcements/worker_announcement_quill_codec.dart';
 import 'package:w0001/ui/screen/announcements/worker_announcement_rich_quill.dart';
 import 'package:w0001/ui/widget/hammer_loading_indicator.dart';
@@ -47,6 +53,23 @@ class WorkInstructionAssignResult {
   final String? taskName;
 }
 
+/// 공정이 있으면 `철거 설명`, 없으면 `8월 25일 작업 설명`.
+String workInstructionScopeLabel({
+  required DateTime startDate,
+  DateTime? endDate,
+  String? processName,
+}) {
+  final name = processName?.trim() ?? '';
+  if (name.isNotEmpty) return '$name 설명';
+  final s = DateTime(startDate.year, startDate.month, startDate.day);
+  final e =
+      endDate == null ? s : DateTime(endDate.year, endDate.month, endDate.day);
+  if (e.isAfter(s)) {
+    return '${s.month}월 ${s.day}일 ~ ${e.month}월 ${e.day}일 작업 설명';
+  }
+  return '${s.month}월 ${s.day}일 작업 설명';
+}
+
 Future<WorkInstructionAssignResult?> showWorkInstructionComposePage({
   required BuildContext context,
   required PlaceInfoModel place,
@@ -59,6 +82,9 @@ Future<WorkInstructionAssignResult?> showWorkInstructionComposePage({
   Set<String> blockedMemberUids = const {},
   bool instructionOnly = false,
   bool scopeSite = true,
+  bool overallInstruction = false,
+  List<DateTime> persistDates = const [],
+  List<ProcessScheduleTask> processTasks = const [],
 }) {
   return Navigator.of(context, rootNavigator: true)
       .push<WorkInstructionAssignResult>(
@@ -75,6 +101,11 @@ Future<WorkInstructionAssignResult?> showWorkInstructionComposePage({
         blockedMemberUids: blockedMemberUids,
         instructionOnly: instructionOnly,
         scopeSite: scopeSite,
+        overallInstruction: overallInstruction,
+        persistDates: [
+          for (final d in persistDates) DateTime(d.year, d.month, d.day),
+        ],
+        processTasks: processTasks,
       ),
     ),
   );
@@ -92,6 +123,9 @@ class _WorkInstructionComposePage extends ConsumerStatefulWidget {
     this.blockedMemberUids = const {},
     this.instructionOnly = false,
     this.scopeSite = true,
+    this.overallInstruction = false,
+    this.persistDates = const [],
+    this.processTasks = const [],
   });
 
   final PlaceInfoModel place;
@@ -104,6 +138,9 @@ class _WorkInstructionComposePage extends ConsumerStatefulWidget {
   final Set<String> blockedMemberUids;
   final bool instructionOnly;
   final bool scopeSite;
+  final bool overallInstruction;
+  final List<DateTime> persistDates;
+  final List<ProcessScheduleTask> processTasks;
 
   @override
   ConsumerState<_WorkInstructionComposePage> createState() =>
@@ -119,9 +156,13 @@ class _WorkInstructionComposePageState
 
   late QuillController _quillCtrl;
   late final QuillSimpleToolbarConfig _toolbarConfig;
+  final _editorKey = GlobalKey<EditorState>();
   var _saving = false;
   var _uploading = false;
   var _loading = true;
+  var _editing = false;
+  var _dirty = false;
+  var _baseline = '';
   List<PlaceWorkDayRead> _allWorkRows = const [];
   final _people = <int, HumanModel>{};
 
@@ -130,6 +171,16 @@ class _WorkInstructionComposePageState
   String get _workrole => widget.task?.name.trim() ?? '';
 
   List<DateTime> get _workDates {
+    if (widget.persistDates.isNotEmpty) {
+      final seen = <String>{};
+      final out = <DateTime>[];
+      for (final d in widget.persistDates) {
+        final key = formatDateTimeToIsoDate(d);
+        if (seen.add(key)) out.add(DateTime(d.year, d.month, d.day));
+      }
+      out.sort();
+      return out;
+    }
     final out = <DateTime>[];
     var d = widget.startDate;
     while (!d.isAfter(widget.endDate)) {
@@ -139,8 +190,23 @@ class _WorkInstructionComposePageState
     return out;
   }
 
-  String get _dateLabel =>
-      formatMonthDayRange(widget.startDate, widget.endDate);
+  String get _dateLabel {
+    if (widget.overallInstruction) return widget.place.pname;
+    return formatMonthDayRange(widget.startDate, widget.endDate);
+  }
+
+  List<ProcessScheduleTask> get _namedProcessTasks {
+    final out = <ProcessScheduleTask>[];
+    final seen = <String>{};
+    for (final t in widget.processTasks) {
+      final name = t.name.trim();
+      if (name.isEmpty) continue;
+      if (name == ProcessScheduleEditor.placeholderProcessTaskName) continue;
+      if (!seen.add(name)) continue;
+      out.add(t);
+    }
+    return out;
+  }
 
   @override
   void initState() {
@@ -165,33 +231,98 @@ class _WorkInstructionComposePageState
 
   @override
   void dispose() {
+    _quillCtrl.removeListener(_onDocChanged);
     _quillCtrl.dispose();
     _editorFocus.dispose();
     _quillScroll.dispose();
     super.dispose();
   }
 
+  String _docFingerprint(Document doc) => jsonEncode(doc.toDelta().toJson());
+
+  void _onDocChanged() {
+    if (!mounted) return;
+    final dirty = _docFingerprint(_quillCtrl.document) != _baseline;
+    if (dirty != _dirty) setState(() => _dirty = dirty);
+  }
+
+  void _armEditor({required bool startEditing}) {
+    _baseline = _docFingerprint(_quillCtrl.document);
+    _dirty = false;
+    _editing = startEditing;
+    _quillCtrl.readOnly = !startEditing;
+    _quillCtrl.addListener(_onDocChanged);
+  }
+
+  void _startEdit() {
+    if (_editing || _loading) return;
+    setState(() {
+      _editing = true;
+      _quillCtrl.readOnly = false;
+    });
+    _editorFocus.requestFocus();
+  }
+
+  bool get _canSave {
+    if (_saving || _uploading || !_editing || _loading) return false;
+    if (widget.instructionOnly) return _dirty;
+    return true;
+  }
+
+  Future<void> _tryClose() async {
+    if (_saving || _uploading) return;
+    if (_editing && _dirty) {
+      final leave = await confirmDiscardWorkInstructionEdits(context);
+      if (leave != true || !mounted) return;
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
   Future<void> _loadExisting() async {
     try {
       var rows = _allWorkRows;
-      if (rows.isEmpty) {
+      if (!widget.overallInstruction && rows.isEmpty) {
         rows =
             await ref.read(superAdminRemoteUseCaseProvider).placeWorkDaysList();
       }
-      final dayKey = formatDateTimeToIsoDate(widget.startDate);
       List<WorkerAnnouncementBlock> existing = const [];
-      for (final r in rows) {
-        if (r.pid != _pid || normalizePlaceWorkDateKey(r.workdate) != dayKey) {
-          continue;
+      if (widget.overallInstruction) {
+        try {
+          final bundle = await ref
+              .read(superAdminRemoteUseCaseProvider)
+              .placeWorkDayInstructionBundle(
+                pid: _pid,
+                workdate: kPlaceOverallInstructionWorkdate,
+              );
+          if (bundle.siteInstructionBlocks.isNotEmpty) {
+            existing = bundle.siteInstructionBlocks;
+          }
+        } catch (_) {}
+        if (existing.isEmpty) {
+          existing = await WorkInstructionPlaceStorage.loadOverall(_pid);
         }
-        if (_workrole.isNotEmpty &&
-            r.workrole.trim() == _workrole &&
-            r.processInstructionBlocks.isNotEmpty) {
-          existing = r.processInstructionBlocks;
-          break;
+      } else if (_workrole.isNotEmpty && !widget.scopeSite) {
+        existing = _processBlocksFromRows(rows, preferDay: widget.startDate);
+        if (existing.isEmpty) {
+          existing = await WorkInstructionPlaceStorage.loadProcess(
+            _pid,
+            _workrole,
+          );
         }
-        if (r.siteInstructionBlocks.isNotEmpty) {
-          existing = r.siteInstructionBlocks;
+        if (existing.isEmpty) {
+          existing = await _processBlocksFromBundle();
+        }
+      } else {
+        final dayKey = formatDateTimeToIsoDate(widget.startDate);
+        for (final r in rows) {
+          if (r.pid != _pid ||
+              normalizePlaceWorkDateKey(r.workdate) != dayKey) {
+            continue;
+          }
+          if (r.siteInstructionBlocks.isNotEmpty) {
+            existing = r.siteInstructionBlocks;
+            break;
+          }
         }
       }
       if (!mounted) return;
@@ -203,13 +334,104 @@ class _WorkInstructionComposePageState
         );
         old.dispose();
       }
+      final empty =
+          WorkerAnnouncementQuillCodec.deltaLooksEmpty(_quillCtrl.document);
+      _armEditor(startEditing: empty);
       setState(() {
         _allWorkRows = rows;
         _loading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        _armEditor(startEditing: true);
+        setState(() => _loading = false);
+      }
     }
+  }
+
+  List<WorkerAnnouncementBlock> _processBlocksFromRows(
+    List<PlaceWorkDayRead> rows, {
+    DateTime? preferDay,
+  }) {
+    final preferKey =
+        preferDay == null ? null : formatDateTimeToIsoDate(preferDay);
+    List<WorkerAnnouncementBlock> any = const [];
+    for (final r in rows) {
+      if (r.pid != _pid || r.workrole.trim() != _workrole) continue;
+      if (r.processInstructionBlocks.isEmpty) continue;
+      if (preferKey != null &&
+          normalizePlaceWorkDateKey(r.workdate) == preferKey) {
+        return r.processInstructionBlocks;
+      }
+      if (any.isEmpty) any = r.processInstructionBlocks;
+    }
+    return any;
+  }
+
+  Future<List<WorkerAnnouncementBlock>> _processBlocksFromBundle() async {
+    final uc = ref.read(superAdminRemoteUseCaseProvider);
+    final dates = _workDates.isEmpty ? [widget.startDate] : _workDates;
+    for (final day in dates.take(8)) {
+      try {
+        final bundle = await uc.placeWorkDayInstructionBundle(
+          pid: _pid,
+          workdate: formatDateTimeToIsoDate(day),
+        );
+        final blocks = bundle.processBlocksFor(_workrole);
+        if (blocks.isNotEmpty) return blocks;
+      } catch (_) {}
+    }
+    return const [];
+  }
+
+  void _insertProcessSection(ProcessScheduleTask task) {
+    final name = task.name.trim();
+    if (name.isEmpty) return;
+    final existing = _offsetOfProcessSection(name);
+    if (existing != null) {
+      final after = (existing + 2).clamp(0, _quillCtrl.document.length);
+      _quillCtrl.updateSelection(
+        TextSelection.collapsed(offset: after),
+        ChangeSource.local,
+      );
+      _editorFocus.requestFocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _editorKey.currentState?.bringIntoView(TextPosition(offset: after));
+      });
+      return;
+    }
+    final offset = WorkerAnnouncementRichQuill.safeInsertOffset(_quillCtrl);
+    _quillCtrl.replaceText(
+      offset,
+      0,
+      WorkInstructionProcessSectionEmbed.create(
+        name: name,
+        paletteIndex: task.paletteIndex,
+      ),
+      TextSelection.collapsed(offset: offset + 1),
+    );
+    final afterEmbed = (offset + 1).clamp(0, _quillCtrl.document.length);
+    _quillCtrl.replaceText(
+      afterEmbed,
+      0,
+      '\n',
+      TextSelection.collapsed(offset: afterEmbed + 1),
+    );
+    _editorFocus.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _editorKey.currentState
+          ?.bringIntoView(TextPosition(offset: afterEmbed + 1));
+    });
+  }
+
+  int? _offsetOfProcessSection(String name) {
+    var offset = 0;
+    for (final op in _quillCtrl.document.toDelta().operations) {
+      final parsed = WorkInstructionProcessSectionEmbed.tryParseOpData(op.data);
+      if (parsed != null && parsed.name == name) return offset;
+      offset += op.length ?? 1;
+    }
+    return null;
   }
 
   Future<String?> _onPickImages(BuildContext context) {
@@ -238,9 +460,11 @@ class _WorkInstructionComposePageState
   }
 
   String _chipLabel(HumanModel h) {
-    final skill = humanListPrimarySpecialtyLabel(h);
-    if (skill != null && skill.isNotEmpty) return '[$skill]${h.hname}';
-    return h.hname;
+    final rank = resolveHumanSiteRank(h)?.trim() ?? '';
+    final skill = humanListPrimarySpecialtyLabel(h)?.trim() ?? '';
+    final role = rank.isNotEmpty ? rank : skill;
+    if (role.isEmpty) return h.hname;
+    return '${h.hname} · $role';
   }
 
   Future<List<Map<String, dynamic>>?> _instructionBlocks() async {
@@ -299,7 +523,7 @@ class _WorkInstructionComposePageState
   }
 
   Future<void> _save() async {
-    if (_saving) return;
+    if (!_canSave) return;
     final workers = [
       for (final h in widget.workers)
         if (h.hid != null && h.hid! > 0) h,
@@ -326,21 +550,64 @@ class _WorkInstructionComposePageState
     try {
       final blocks = await _instructionBlocks();
       if (!mounted) return;
+      if (widget.overallInstruction) {
+        final encoded = <WorkerAnnouncementBlock>[
+          if (blocks != null)
+            for (final m in blocks) WorkerAnnouncementBlock.fromJson(m),
+        ];
+        await WorkInstructionPlaceStorage.saveOverall(_pid, encoded);
+        try {
+          await ref
+              .read(superAdminRemoteUseCaseProvider)
+              .placeWorkDaySiteInstructionUpsert(
+                pid: _pid,
+                workdate: kPlaceOverallInstructionWorkdate,
+                blocks: encoded,
+              );
+        } catch (_) {}
+        ref.invalidate(placeOverallWorkInstructionHasContentProvider(_pid));
+        if (!mounted) return;
+        Navigator.pop(
+          context,
+          WorkInstructionAssignResult(
+            workers: const [],
+            workDate: widget.startDate,
+            taskName: null,
+          ),
+        );
+        return;
+      }
       final useProcess = !widget.scopeSite && _workrole.isNotEmpty;
 
       if (workers.isNotEmpty && !widget.instructionOnly) {
+        final dayKeys = {
+          for (final d in _workDates) formatDateTimeToIsoDate(d),
+        };
+        final existingRole = <int, String>{};
+        final existingWage = <int, int>{};
+        for (final r in _allWorkRows) {
+          if (r.pid != _pid) continue;
+          if (!dayKeys.contains(normalizePlaceWorkDateKey(r.workdate))) {
+            continue;
+          }
+          if (r.workrole.trim().isNotEmpty) {
+            existingRole.putIfAbsent(r.hid, () => r.workrole.trim());
+          }
+          existingWage.putIfAbsent(r.hid, () => r.dailywage);
+        }
         final roles = <int, String>{
           for (final h in workers)
             if (h.hid != null)
-              h.hid!: _workrole.isNotEmpty
-                  ? _workrole
-                  : (h.effectiveDefaultWorkRole.isNotEmpty
-                      ? h.effectiveDefaultWorkRole
-                      : '투입'),
+              h.hid!: existingRole[h.hid] ??
+                  (_workrole.isNotEmpty
+                      ? _workrole
+                      : (h.effectiveDefaultWorkRole.isNotEmpty
+                          ? h.effectiveDefaultWorkRole
+                          : '투입')),
         };
         final wages = <int, int>{
           for (final h in workers)
-            if (h.hid != null) h.hid!: h.hdailyWage,
+            if (h.hid != null) h.hid!: existingWage[h.hid] ?? h.hdailyWage,
         };
         final request = buildBulkWorkforceAssignmentRequest(
           startDate: widget.startDate,
@@ -397,23 +664,36 @@ class _WorkInstructionComposePageState
           ],
         );
         final apiBlocks = WorkerAnnouncementQuillCodec.blocksForApi(parsed);
+        if (useProcess) {
+          await WorkInstructionPlaceStorage.saveProcess(
+            _pid,
+            _workrole,
+            apiBlocks,
+          );
+          ref.invalidate(placeProcessWorkInstructionRolesProvider(_pid));
+        }
         final uc = ref.read(superAdminRemoteUseCaseProvider);
-        for (final day in _workDates) {
-          final dateKey = formatDateTimeToIsoDate(day);
-          if (useProcess) {
-            await uc.placeWorkDayProcessInstructionUpsert(
-              pid: _pid,
-              workdate: dateKey,
-              workrole: _workrole,
-              blocks: apiBlocks,
-            );
-          } else {
-            await uc.placeWorkDaySiteInstructionUpsert(
-              pid: _pid,
-              workdate: dateKey,
-              blocks: apiBlocks,
-            );
-          }
+        final dates = _workDates;
+        const batch = 6;
+        for (var i = 0; i < dates.length; i += batch) {
+          final slice = dates.skip(i).take(batch);
+          await Future.wait(
+            [
+              for (final day in slice)
+                useProcess
+                    ? uc.placeWorkDayProcessInstructionUpsert(
+                        pid: _pid,
+                        workdate: formatDateTimeToIsoDate(day),
+                        workrole: _workrole,
+                        blocks: apiBlocks,
+                      )
+                    : uc.placeWorkDaySiteInstructionUpsert(
+                        pid: _pid,
+                        workdate: formatDateTimeToIsoDate(day),
+                        blocks: apiBlocks,
+                      ),
+            ],
+          );
         }
       }
 
@@ -443,24 +723,27 @@ class _WorkInstructionComposePageState
     final keyboardOpen = kb > 0;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final toolbarH = context.rs(52) + (_uploading ? context.rsi(28) : 0);
+    final toolbarH =
+        _editing ? context.rs(52) + (_uploading ? context.rsi(28) : 0) : 0.0;
     final chips = _people.values.toList()
       ..sort((a, b) => a.hname.compareTo(b.hname));
+    final processTasks = _namedProcessTasks;
+    final showProcessChips =
+        widget.overallInstruction && processTasks.isNotEmpty;
+    final chipStripH = (showProcessChips ? context.rs(48) : 0) +
+        (chips.isNotEmpty ? context.rs(48) : 0);
 
     return BackButtonListener(
       onBackButtonPressed: () async {
-        if (!Navigator.of(context).canPop()) return false;
         consumeDedupedBackEvent();
-        Navigator.of(context).pop();
+        await _tryClose();
         return true;
       },
       child: PopScope(
-        canPop: true,
+        canPop: false,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
-          if (!Navigator.of(context).canPop()) return;
-          consumeDedupedBackEvent();
-          Navigator.of(context).pop();
+          unawaited(_tryClose());
         },
         child: Scaffold(
           resizeToAvoidBottomInset: false,
@@ -469,7 +752,7 @@ class _WorkInstructionComposePageState
               : AppBar(
                   titleSpacing: 0,
                   leading: IconButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: _tryClose,
                     icon: const Icon(Icons.arrow_back_rounded),
                     tooltip: '이전',
                   ),
@@ -477,15 +760,18 @@ class _WorkInstructionComposePageState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '작업지시',
+                        widget.overallInstruction
+                            ? '전체 작업지시'
+                            : workInstructionScopeLabel(
+                                startDate: widget.startDate,
+                                endDate: widget.endDate,
+                                processName: _workrole,
+                              ),
                         style: tt.titleMedium
                             ?.copyWith(fontWeight: FontWeight.w800),
                       ),
                       Text(
-                        [
-                          if (_workrole.isNotEmpty) _workrole,
-                          _dateLabel,
-                        ].join('  '),
+                        _dateLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: tt.labelSmall?.copyWith(
@@ -498,14 +784,23 @@ class _WorkInstructionComposePageState
                   actions: [
                     Padding(
                       padding: EdgeInsets.only(right: context.rsi(8)),
-                      child: FilledButton(
-                        onPressed: _saving || _uploading ? null : _save,
-                        child: Text(
-                          _saving
-                              ? '저장 중'
-                              : (widget.instructionOnly ? '저장' : '투입 완료'),
-                        ),
-                      ),
+                      child: _editing
+                          ? FilledButton(
+                              onPressed: _canSave ? _save : null,
+                              child: Text(
+                                _saving
+                                    ? '저장 중'
+                                    : (widget.instructionOnly ? '저장' : '투입 완료'),
+                              ),
+                            )
+                          : FilledButton.tonalIcon(
+                              onPressed: _loading ? null : _startEdit,
+                              icon: Icon(
+                                Icons.edit_outlined,
+                                size: context.rs(18),
+                              ),
+                              label: const Text('수정'),
+                            ),
                     ),
                   ],
                 ),
@@ -518,30 +813,75 @@ class _WorkInstructionComposePageState
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (chips.isNotEmpty)
+                    if (chipStripH > 0)
                       Material(
                         color: cs.surface,
                         elevation: keyboardOpen ? 1 : 0,
-                        child: SizedBox(
-                          height: context.rs(48),
-                          child: ListView.separated(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: context.rsi(12),
-                              vertical: context.rsi(6),
-                            ),
-                            scrollDirection: Axis.horizontal,
-                            itemCount: chips.length,
-                            separatorBuilder: (context, index) =>
-                                SizedBox(width: context.rsi(6)),
-                            itemBuilder: (context, i) {
-                              final h = chips[i];
-                              return ActionChip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(_chipLabel(h)),
-                                onPressed: () => _insertMention(h),
-                              );
-                            },
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (showProcessChips)
+                              SizedBox(
+                                height: context.rs(48),
+                                child: ListView.separated(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: context.rsi(12),
+                                    vertical: context.rsi(6),
+                                  ),
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: processTasks.length,
+                                  separatorBuilder: (context, index) =>
+                                      SizedBox(width: context.rsi(6)),
+                                  itemBuilder: (context, i) {
+                                    final t = processTasks[i];
+                                    final color = Color(
+                                      ProcessSchedulePalette.argbAt(
+                                        t.paletteIndex,
+                                      ),
+                                    );
+                                    return ActionChip(
+                                      visualDensity: VisualDensity.compact,
+                                      avatar: Container(
+                                        width: context.rs(12),
+                                        height: context.rs(12),
+                                        decoration: BoxDecoration(
+                                          color: color,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      label: Text(t.name.trim()),
+                                      onPressed: _editing
+                                          ? () => _insertProcessSection(t)
+                                          : null,
+                                    );
+                                  },
+                                ),
+                              ),
+                            if (chips.isNotEmpty)
+                              SizedBox(
+                                height: context.rs(48),
+                                child: ListView.separated(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: context.rsi(12),
+                                    vertical: context.rsi(6),
+                                  ),
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: chips.length,
+                                  separatorBuilder: (context, index) =>
+                                      SizedBox(width: context.rsi(6)),
+                                  itemBuilder: (context, i) {
+                                    final h = chips[i];
+                                    return ActionChip(
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(_chipLabel(h)),
+                                      onPressed: _editing
+                                          ? () => _insertMention(h)
+                                          : null,
+                                    );
+                                  },
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     Expanded(
@@ -559,7 +899,11 @@ class _WorkInstructionComposePageState
                                 controller: _quillCtrl,
                                 focusNode: _editorFocus,
                                 scrollController: _quillScroll,
-                                placeholder: '작업 내용을 입력하세요',
+                                editorKey: _editorKey,
+                                scrollBottomInset: keyboardOpen ? kb : 0,
+                                placeholder: widget.overallInstruction
+                                    ? '현장 전체 작업지시를 입력하세요. 위 공정 칩을 누르면 구간이 추가됩니다.'
+                                    : '작업 내용을 입력하세요',
                                 decorated: true,
                                 fillParentHeight: true,
                                 scrollable: true,
@@ -574,27 +918,28 @@ class _WorkInstructionComposePageState
                     ),
                   ],
                 ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: kb,
-                  child: SafeArea(
-                    top: false,
-                    bottom: !keyboardOpen,
-                    child: Material(
-                      elevation: 6,
-                      shadowColor: cs.shadow.withValues(alpha: 0.12),
-                      color: cs.surface,
-                      child: WorkerAnnouncementRichQuillToolbar(
-                        controller: _quillCtrl,
-                        variant: WorkerAnnouncementRichQuillToolbarVariant
-                            .bottomSheetBar,
-                        toolbarConfig: _toolbarConfig,
-                        uploading: _uploading,
+                if (_editing)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: kb,
+                    child: SafeArea(
+                      top: false,
+                      bottom: !keyboardOpen,
+                      child: Material(
+                        elevation: 6,
+                        shadowColor: cs.shadow.withValues(alpha: 0.12),
+                        color: cs.surface,
+                        child: WorkerAnnouncementRichQuillToolbar(
+                          controller: _quillCtrl,
+                          variant: WorkerAnnouncementRichQuillToolbarVariant
+                              .bottomSheetBar,
+                          toolbarConfig: _toolbarConfig,
+                          uploading: _uploading,
+                        ),
                       ),
                     ),
                   ),
-                ),
                 if (_uploading)
                   ColoredBox(
                     color: Colors.black.withValues(alpha: 0.35),

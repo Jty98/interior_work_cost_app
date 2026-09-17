@@ -27,10 +27,10 @@ class ListQuery {
   final String? from;
   final String? to;
   final String? q;
-  final int? hdelete;
+  final bool? hdelete;
   final int? pcomplete;
   final String? photoType;
-  final int? wcomplete;
+  final bool? wcomplete;
   final int limit;
   final String? cursor;
 
@@ -51,10 +51,10 @@ class ListQuery {
     String? from,
     String? to,
     String? q,
-    int? hdelete,
+    bool? hdelete,
     int? pcomplete,
     String? photoType,
-    int? wcomplete,
+    bool? wcomplete,
     int? limit,
     String? cursor,
     bool clearCursor = false,

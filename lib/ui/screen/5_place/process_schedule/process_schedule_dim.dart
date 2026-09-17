@@ -9,6 +9,7 @@ abstract final class ProcessScheduleChartDim {
   static const double _cellW = 52;
   static const double _cellH = 46;
   static const double _segmentRadius = 14;
+  static const double _addProcessGap = 10;
 
   static const double viewerMinScale = 0.22;
   static const double viewerMaxScale = 3.2;
@@ -28,6 +29,18 @@ abstract final class ProcessScheduleChartDim {
   static double cellW(BuildContext context) => context.rs(_cellW);
 
   static double cellH(BuildContext context) => context.rs(_cellH);
+
+  /// 구분 목록 하단 [+] 위 여백 — 마지막 공정 입력칸이 버튼에 가리지 않게.
+  static double addProcessGap(BuildContext context) =>
+      context.rs(_addProcessGap);
+
+  static double addProcessFooterH(
+    BuildContext context, {
+    required bool visible,
+  }) {
+    if (!visible) return 0;
+    return cellH(context) + addProcessGap(context);
+  }
 
   static double segmentRadius(BuildContext context) =>
       context.rs(_segmentRadius);

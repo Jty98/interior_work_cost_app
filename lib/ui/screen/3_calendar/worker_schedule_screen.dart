@@ -271,9 +271,14 @@ List<PlaceWorkDayRead> _assignmentMemosToWorkDays(
         hid: hid,
         workdate: m.taskdate,
         dailywage: 0,
-        paid: 0,
+        paid: false,
         workrole: m.workrole,
         instructionBlocks: resolveAssignmentInstructionBlocks(
+          instructionBlocks: m.instructionBlocks,
+          memoFallback: m.memo,
+        ),
+        individualInstructionBlocks: resolvePersonalInstructionBlocks(
+          individual: m.individualInstructionBlocks,
           instructionBlocks: m.instructionBlocks,
           memoFallback: m.memo,
         ),

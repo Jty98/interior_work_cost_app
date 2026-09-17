@@ -1,9 +1,128 @@
 import 'package:flutter/material.dart';
 import 'package:w0001/data/model/remote/super_admin_dtos.dart';
+import 'package:w0001/data/model/worker_announcement_models.dart';
+import 'package:w0001/domain/process_schedule/process_schedule_editor.dart';
+import 'package:w0001/domain/process_schedule/process_schedule_models.dart';
 import 'package:w0001/theme/app_section_card.dart';
 import 'package:w0001/theme/app_theme_colors.dart';
+import 'package:w0001/ui/screen/5_place/place_workforce_schedule.dart';
+import 'package:w0001/ui/screen/5_place/widgets/place_work_instruction_editor_sheet.dart';
+import 'package:w0001/ui/widget/scrollable_calendar/scrollable_calendar_widget.dart';
 import 'package:w0001/util/funtions.dart';
 import 'package:w0001/util/responsive_layout.dart';
+
+bool workInstructionHasContent(List<WorkerAnnouncementBlock> blocks) {
+  return !workInstructionBlocksLookEmpty(blocks);
+}
+
+bool workInstructionProcessHasContent(
+  List<PlaceWorkDayRead> rows, {
+  required String workrole,
+}) {
+  final role = workrole.trim();
+  if (role.isEmpty) return false;
+  for (final r in rows) {
+    if (r.workrole.trim() != role) continue;
+    if (workInstructionHasContent(r.processInstructionBlocks)) return true;
+  }
+  return false;
+}
+
+class WorkInstructionWrittenIcon extends StatelessWidget {
+  const WorkInstructionWrittenIcon({super.key, this.size});
+
+  final double? size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Icon(
+      Icons.check_circle_rounded,
+      size: size ?? context.rs(16),
+      color: Theme.of(context).colorScheme.primary,
+    );
+  }
+}
+
+Future<DateTime?> showWorkInstructionDayPicker({
+  required BuildContext context,
+  required DateTime initialDay,
+}) {
+  var picked = DateTime(initialDay.year, initialDay.month, initialDay.day);
+  final screenH = MediaQuery.sizeOf(context).height;
+  final maxHeight =
+      (screenH * 0.60).clamp(context.rs(400), context.rs(520)).toDouble();
+  final calHeight =
+      (screenH * 0.34).clamp(context.rs(240), context.rs(310)).toDouble();
+  return showDialog<DateTime>(
+    context: context,
+    builder: (dialogCtx) {
+      return StatefulBuilder(
+        builder: (dialogCtx, setDialogState) {
+          return Dialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(dialogCtx.rs(16)),
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxHeight),
+              child: Padding(
+                padding: EdgeInsets.only(bottom: dialogCtx.rsi(8)),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        vertical: dialogCtx.rsi(10),
+                      ),
+                      child: Text(
+                        '날짜 선택',
+                        style: Theme.of(dialogCtx)
+                            .textTheme
+                            .titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    ScrollableCalendarWidget(
+                      height: calHeight,
+                      initialSelectedDay: picked,
+                      useSingleDaySelection: true,
+                      showViewModeToggle: false,
+                      disableDateSelectionHighlight: true,
+                      onDayPicked: (d) {
+                        setDialogState(
+                          () => picked = DateTime(d.year, d.month, d.day),
+                        );
+                      },
+                    ),
+                    SizedBox(height: dialogCtx.rsi(6)),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.of(dialogCtx).pop(),
+                          child: Text(
+                            '취소',
+                            style: TextStyle(
+                              color: Theme.of(dialogCtx).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(dialogCtx).pop(picked),
+                          child: const Text('확인'),
+                        ),
+                        SizedBox(width: dialogCtx.rsi(8)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+}
 
 /// 작업지시 첫 화면 페이지뷰 높이 — 작은 폰은 목록을 더 주고, 태블릿은 상한을 올린다.
 double workInstructionPagerHeight(BuildContext context, double maxHeight) {
@@ -54,10 +173,28 @@ class WorkInstructionDayOverview {
   int get processCount => places.fold<int>(0, (sum, p) => sum + p.processCount);
 }
 
+List<String> processNamesScheduledOnDay(
+  ProcessScheduleData data,
+  DateTime day,
+) {
+  final idx = PlaceWorkforceSchedule.dayIndex(day, data);
+  if (idx == null) return const [];
+  final names = <String>{};
+  for (final (_, task) in PlaceWorkforceSchedule.tasksOnDay(data, idx)) {
+    final n = task.name.trim();
+    if (n.isEmpty) continue;
+    if (n == ProcessScheduleEditor.placeholderProcessTaskName) continue;
+    names.add(n);
+  }
+  final out = names.toList()..sort();
+  return out;
+}
+
 WorkInstructionDayOverview buildWorkInstructionDayOverview({
   required DateTime day,
   required List<PlaceWorkDayRead> rows,
   required Map<int, String> placeNameByPid,
+  Map<int, ProcessScheduleData> schedulesByPid = const {},
 }) {
   final key = formatDateTimeToIsoDate(day);
   final byPid = <int, List<PlaceWorkDayRead>>{};
@@ -65,7 +202,7 @@ WorkInstructionDayOverview buildWorkInstructionDayOverview({
     if (normalizeToIsoDateString(r.workdate) != key) continue;
     byPid.putIfAbsent(r.pid, () => []).add(r);
   }
-  final places = <WorkInstructionPlaceDayStat>[];
+  final stats = <int, WorkInstructionPlaceDayStat>{};
   for (final entry in byPid.entries) {
     final hids = <int>{};
     final roles = <String>{};
@@ -78,19 +215,49 @@ WorkInstructionDayOverview buildWorkInstructionDayOverview({
     }
     final names = roles.toList()..sort();
     final label = placeNameByPid[entry.key]?.trim();
-    places.add(
-      WorkInstructionPlaceDayStat(
+    stats[entry.key] = WorkInstructionPlaceDayStat(
+      pid: entry.key,
+      placeName:
+          (label != null && label.isNotEmpty) ? label : '현장 #${entry.key}',
+      workerCount: hids.length,
+      processCount: names.length,
+      laborCost: cost,
+      processNames: names,
+    );
+  }
+  for (final entry in schedulesByPid.entries) {
+    final scheduled = processNamesScheduledOnDay(entry.value, day);
+    if (scheduled.isEmpty) continue;
+    final prev = stats[entry.key];
+    if (prev == null) {
+      final label = placeNameByPid[entry.key]?.trim();
+      stats[entry.key] = WorkInstructionPlaceDayStat(
         pid: entry.key,
         placeName:
             (label != null && label.isNotEmpty) ? label : '현장 #${entry.key}',
-        workerCount: hids.length,
-        processCount: names.length,
-        laborCost: cost,
-        processNames: names,
-      ),
+        workerCount: 0,
+        processCount: scheduled.length,
+        laborCost: 0,
+        processNames: scheduled,
+      );
+      continue;
+    }
+    final merged = {...prev.processNames, ...scheduled}.toList()..sort();
+    stats[entry.key] = WorkInstructionPlaceDayStat(
+      pid: prev.pid,
+      placeName: prev.placeName,
+      workerCount: prev.workerCount,
+      processCount: merged.length,
+      laborCost: prev.laborCost,
+      processNames: merged,
     );
   }
-  places.sort((a, b) => b.workerCount.compareTo(a.workerCount));
+  final places = stats.values.toList()
+    ..sort((a, b) {
+      final byWorkers = b.workerCount.compareTo(a.workerCount);
+      if (byWorkers != 0) return byWorkers;
+      return b.processCount.compareTo(a.processCount);
+    });
   return WorkInstructionDayOverview(day: day, places: places);
 }
 
@@ -107,6 +274,7 @@ class WorkInstructionOverviewPager extends StatelessWidget {
     required this.onPageChanged,
     required this.onSelectPlace,
     required this.onJumpToday,
+    required this.onPickDay,
     this.pageHeight,
   });
 
@@ -120,6 +288,7 @@ class WorkInstructionOverviewPager extends StatelessWidget {
   final ValueChanged<int> onPageChanged;
   final ValueChanged<int> onSelectPlace;
   final VoidCallback onJumpToday;
+  final VoidCallback onPickDay;
   final double? pageHeight;
 
   @override
@@ -136,25 +305,39 @@ class WorkInstructionOverviewPager extends StatelessWidget {
               right: context.rsi(6),
               bottom: context.rsi(2),
             ),
-            child: isToday
-                ? TextButton.icon(
-                    onPressed: null,
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: Icon(Icons.today_rounded, size: context.rs(18)),
-                    label: const Text('오늘'),
-                  )
-                : FilledButton.tonalIcon(
-                    onPressed: onJumpToday,
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: Icon(Icons.today_rounded, size: context.rs(18)),
-                    label: const Text('오늘'),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: '날짜 선택',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onPickDay,
+                  icon: Icon(
+                    Icons.calendar_month_rounded,
+                    size: context.rs(20),
                   ),
+                ),
+                isToday
+                    ? TextButton.icon(
+                        onPressed: null,
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: Icon(Icons.today_rounded, size: context.rs(18)),
+                        label: const Text('오늘'),
+                      )
+                    : FilledButton.tonalIcon(
+                        onPressed: onJumpToday,
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: Icon(Icons.today_rounded, size: context.rs(18)),
+                        label: const Text('오늘로'),
+                      ),
+              ],
+            ),
           ),
         ),
         SizedBox(

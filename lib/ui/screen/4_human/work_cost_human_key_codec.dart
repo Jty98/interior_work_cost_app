@@ -12,13 +12,20 @@ String decodeWorkCostHumanRouteKey(String encoded) {
   }
 }
 
-/// 인력 고유 키에서 이름·연락처 파싱. 실패 시 null.
+/// 인력 고유 키에서 이름·주민번호(마스킹 가능) 파싱. 실패 시 null.
 ({String hname, String hnumber})? parseWorkCostHumanKey(String uniqueHuman) {
   if (uniqueHuman.isEmpty) return null;
   final parts = uniqueHuman.split('#');
-  if (parts.length < 2) return null;
-  final nameSeg = parts[0].split(':');
-  final numSeg = parts[1].split(':');
-  if (nameSeg.length < 2 || numSeg.length < 2) return null;
-  return (hname: nameSeg[1], hnumber: numSeg[1]);
+  String? hname;
+  String? hnumber;
+  for (final part in parts) {
+    final i = part.indexOf(':');
+    if (i <= 0) continue;
+    final k = part.substring(0, i);
+    final v = part.substring(i + 1);
+    if (k == 'name') hname = v;
+    if (k == 'number') hnumber = v;
+  }
+  if (hname == null) return null;
+  return (hname: hname, hnumber: hnumber ?? '');
 }

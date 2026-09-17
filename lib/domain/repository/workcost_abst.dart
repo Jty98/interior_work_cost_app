@@ -11,7 +11,7 @@ abstract class WorkCostRepository {
   Future<List<TotalWorkCostModel>> getWorkCostsByDateRange(
     DateTime startDate,
     DateTime endDate, {
-    int? wcomplete,
+    bool? wcomplete,
     int? hid,
     int? pid,
   });
@@ -39,7 +39,7 @@ abstract class WorkCostRepository {
     bool acknowledgeTroublePair = false,
   });
   Future<void> updateWorkCostItem(WorkCostModel workCost);
-  Future<void> toggleWorkCostCompletionStatus(int wcomplete, int wid);
+  Future<void> toggleWorkCostCompletionStatus(bool wcomplete, int wid);
   Future<void> updateWorkCostsToComplete(List<int> widList);
   Future<void> updateWorkCostPrice(int wid, int newPrice);
   Future<void> deleteWorkCost(int wid);

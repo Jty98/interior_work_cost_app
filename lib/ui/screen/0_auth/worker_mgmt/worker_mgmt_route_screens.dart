@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:w0001/data/mappers/remote_mappers.dart';
 import 'package:w0001/data/model/human_model.dart';
 import 'package:w0001/data/model/remote/super_admin_dtos.dart';
 import 'package:w0001/domain/use_case/super_admin_remote_use_case.dart';
@@ -10,6 +11,8 @@ import 'package:w0001/theme/app_theme_colors.dart';
 import 'package:w0001/theme/app_section_card.dart';
 import 'package:w0001/ui/screen/0_auth/worker_mgmt/worker_mgmt_hid_content.dart';
 import 'package:w0001/ui/widget/app_refresh_indicator.dart';
+import 'package:w0001/ui/widget/human_member_type_badge.dart';
+import 'package:w0001/ui/widget/human_quick_facts.dart';
 import 'package:w0001/ui/widget/human_picker/human_search_pick_sheet.dart';
 import 'package:w0001/ui/widget/paged_list_footer.dart';
 import 'package:w0001/util/worker_mgmt_messages.dart';
@@ -62,19 +65,6 @@ class _WorkerMgmtMemosHubScreenState
   Future<void> _reloadHumans() => ref
       .read(workerMgmtHumanDirectoryProvider.notifier)
       .reload(blocking: false);
-
-  HumanModel _humanModel(HumanRead h) => HumanModel(
-        hid: h.hid,
-        hname: h.hname,
-        hnumber: h.hnumber,
-        hmemo: h.hmemo,
-        hdailyWage: h.hdailywage,
-        hdefaultRole: h.hdefaultrole,
-        primarySpecialty: h.primarySpecialty,
-        specialties: h.specialties,
-        hstar: h.hstar,
-        hdelete: h.hdelete,
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -241,23 +231,81 @@ class _WorkerMgmtMemosHubScreenState
                                     );
                                   }
                                   final h = humans[i];
-                                  return HumanPickPersonTile(
-                                    name: h.hname,
-                                    human: _humanModel(h),
-                                    showRrn: false,
-                                    selected: false,
-                                    multi: false,
-                                    onTap: () {
-                                      Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                          builder: (ctx) =>
-                                              WorkerMgmtWorkerDetailScreen(
-                                            workerHid: h.hid,
-                                            initialName: h.hname,
+                                  final model = humanReadToModel(h);
+                                  return Padding(
+                                    padding: EdgeInsets.only(
+                                      bottom: context.rsi(12),
+                                    ),
+                                    child: Material(
+                                      color: cs.surface,
+                                      elevation: 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(16),
+                                        side: BorderSide(
+                                          color: cs.outlineVariant
+                                              .withValues(alpha: 0.5),
+                                        ),
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        onTap: () {
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (ctx) =>
+                                                  WorkerMgmtWorkerDetailScreen(
+                                                workerHid: h.hid,
+                                                initialName: h.hname,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                        child: Padding(
+                                          padding: EdgeInsets.fromLTRB(
+                                            context.rsi(14),
+                                            context.rsi(12),
+                                            context.rsi(10),
+                                            context.rsi(12),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
+                                                  children: [
+                                                    HumanNamedMemberLabel(
+                                                      name: h.hname,
+                                                      isMember:
+                                                          humanIsLinkedAppMember(
+                                                        model,
+                                                      ),
+                                                      nameStyle: tt.titleSmall
+                                                          ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                    SizedBox(
+                                                      height: context.rsi(6),
+                                                    ),
+                                                    HumanQuickFacts(
+                                                      human: model,
+                                                      compact: true,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              Icon(
+                                                Icons.chevron_right_rounded,
+                                                color: cs.onSurfaceVariant
+                                                    .withValues(alpha: 0.7),
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                      );
-                                    },
+                                      ),
+                                    ),
                                   );
                                 },
                               ),
@@ -310,9 +358,20 @@ class _WorkerMgmtWorkerDetailScreenState
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final dir = ref.watch(workerMgmtHumanDirectoryProvider);
+    HumanRead? humanRead;
+    for (final h in dir.humans) {
+      if (h.hid == widget.workerHid) {
+        humanRead = h;
+        break;
+      }
+    }
+    final human = humanRead == null ? null : humanReadToModel(humanRead);
     final displayName = widget.initialName.trim().isNotEmpty
         ? widget.initialName.trim()
-        : '작업자';
+        : (human != null && human.hname.trim().isNotEmpty
+            ? human.hname.trim()
+            : '작업자');
 
     return Scaffold(
       appBar: AppBar(
@@ -373,13 +432,23 @@ class _WorkerMgmtWorkerDetailScreenState
                                     color: cs.onSurface,
                                   ),
                                 ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  '관리 메모 · 평가 · 트러블 인력',
-                                  style: tt.bodySmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
+                                if (human != null) ...[
+                                  const SizedBox(height: 6),
+                                  HumanMemberTypeBadge(
+                                    isMember: humanIsLinkedAppMember(human),
+                                    compact: true,
                                   ),
-                                ),
+                                  const SizedBox(height: 8),
+                                  HumanQuickFacts(human: human, compact: true),
+                                ] else ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    '관리 메모 · 평가 · 트러블 인력',
+                                    style: tt.bodySmall?.copyWith(
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -421,6 +490,11 @@ class _WorkerMgmtTroublesHubScreenState
   void initState() {
     super.initState();
     _scroll = ScrollController()..addListener(_onScroll);
+    Future.microtask(() {
+      ref
+          .read(workerMgmtHumanDirectoryProvider.notifier)
+          .loadAllHumans(blocking: false);
+    });
   }
 
   @override
@@ -444,6 +518,13 @@ class _WorkerMgmtTroublesHubScreenState
         ref.read(workerMgmtHumanDirectoryProvider.notifier).humanByHid(hid);
     if (cached != null && cached.hname.isNotEmpty) return cached.hname;
     return hub.initialLoading || hub.refreshing ? '…' : '이름 없음';
+  }
+
+  bool? _isMember(int hid) {
+    final cached =
+        ref.read(workerMgmtHumanDirectoryProvider.notifier).humanByHid(hid);
+    if (cached == null) return null;
+    return humanIsLinkedAppMember(humanReadToModel(cached));
   }
 
   Future<void> _reloadConflicts() =>
@@ -612,6 +693,7 @@ class _WorkerMgmtTroublesHubScreenState
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final hub = ref.watch(workerMgmtConflictsHubProvider);
+    ref.watch(workerMgmtHumanDirectoryProvider);
 
     final blockingHub =
         hub.initialLoading && hub.conflicts.isEmpty && hub.error == null;
@@ -637,7 +719,7 @@ class _WorkerMgmtTroublesHubScreenState
               context.rsi(8),
             ),
             child: Text(
-              '같은 조합을 다시 저장하면 서버에서 이어서 갱신됩니다.',
+              '같은 조합을 다시 저장하면 서버에서 이어서 갱신됩니다. 회원/비회원은 이름 옆 배지로 구분됩니다.',
               style: tt.bodySmall?.copyWith(
                 color: cs.onSurfaceVariant,
                 height: 1.35,
@@ -756,14 +838,41 @@ class _WorkerMgmtTroublesHubScreenState
                                             CrossAxisAlignment.stretch,
                                         children: [
                                           Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
                                               Expanded(
-                                                child: Text(
-                                                  '$left · $right',
-                                                  style:
-                                                      tt.titleSmall?.copyWith(
-                                                    fontWeight: FontWeight.w800,
-                                                  ),
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
+                                                  children: [
+                                                    HumanNamedMemberLabel(
+                                                      name: left,
+                                                      isMember: _isMember(
+                                                        c.workerAHid,
+                                                      ),
+                                                      nameStyle: tt.titleSmall
+                                                          ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                    SizedBox(
+                                                      height: context.rsi(6),
+                                                    ),
+                                                    HumanNamedMemberLabel(
+                                                      name: right,
+                                                      isMember: _isMember(
+                                                        c.workerBHid,
+                                                      ),
+                                                      nameStyle: tt.titleSmall
+                                                          ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
                                               if (c.pairId != null)

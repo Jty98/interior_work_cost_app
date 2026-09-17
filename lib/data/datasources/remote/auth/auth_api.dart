@@ -135,12 +135,16 @@ final class AuthApi {
     return root;
   }
 
-  /// POST `/auth/logout` — Bearer access + 저장된 refresh_token, 응답 **204**
-  Future<void> logout({String? refreshToken}) async {
+  /// POST `/auth/logout` — Bearer access + refresh_token(+ fcm_token), 응답 **204**
+  Future<void> logout({String? refreshToken, String? fcmToken}) async {
     final rt = refreshToken?.trim() ?? '';
     await _http.post<dynamic>(
       ApiEndpoint.authLogout,
-      data: rt.isNotEmpty ? refreshRequestBody(rt) : null,
+      data: rt.isNotEmpty
+          ? logoutRequestBody(refreshToken: rt, fcmToken: fcmToken)
+          : (fcmToken != null && fcmToken.trim().isNotEmpty
+              ? <String, dynamic>{'fcm_token': fcmToken.trim()}
+              : null),
       options: Options(
         responseType: ResponseType.plain,
       ),

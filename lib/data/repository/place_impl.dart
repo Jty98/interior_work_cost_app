@@ -22,9 +22,11 @@ import 'package:w0001/data/datasources/remote/list_query.dart';
 import 'package:w0001/data/model/paged_result.dart';
 import 'package:w0001/data/repository/remote_entity_lookup.dart';
 import 'package:w0001/util/concurrent_task_runner.dart';
-import 'package:w0001/util/funtions.dart' show normalizeToIsoDateString;
+import 'package:w0001/util/funtions.dart'
+    show jsonDateOrNull, normalizeToIsoDateString;
 import 'package:w0001/util/image_attachment/image_upload_result.dart';
 import 'package:w0001/util/image_attachment/upload_image_remote.dart';
+import 'package:w0001/util/place_photo/place_document_url_debug.dart';
 import 'package:w0001/util/place_photo/upload_place_photo_remote.dart';
 
 Map<String, dynamic> _placePhotoCreateBodyImage({
@@ -237,6 +239,12 @@ Future<List<PlacePhotoGroupModel>> _mapPhotoGroupsFromReads({
       ),
     );
   }
+  placeDocUrlDebugGroups(
+    pid: pid,
+    photoType: photoType,
+    groups: out,
+    source: 'groups+photos',
+  );
   return out;
 }
 
@@ -306,6 +314,12 @@ Future<List<PlacePhotoGroupModel>> _placePhotoGroupsFromPhotosOnly({
     if (s != 0) return s;
     return b.pgid.compareTo(a.pgid);
   });
+  placeDocUrlDebugGroups(
+    pid: pid,
+    photoType: photoType,
+    groups: out,
+    source: 'photos-only',
+  );
   return out;
 }
 
@@ -479,13 +493,13 @@ class PlaceRepositoryImpl implements PlaceRepository {
     final dkey = contractDateKey(place.pcontractDate, place.pstart);
     final body = <String, dynamic>{
       'pname': newName,
-      'pstart': place.pstart,
-      'pend': place.pend,
+      'pstart': jsonDateOrNull(place.pstart),
+      'pend': jsonDateOrNull(place.pend),
       'paddress': place.paddress,
       'pcomplete': place.pcomplete,
       'prevenue': place.prevenue,
       'pcontracttotal': place.pcontractTotal,
-      'pcontractdate': dkey,
+      'pcontractdate': jsonDateOrNull(dkey),
     };
     final created = await _sa.placeCreate(body);
     return placeReadToModel(created);
@@ -499,13 +513,13 @@ class PlaceRepositoryImpl implements PlaceRepository {
       placeModel.pid!,
       <String, dynamic>{
         'pname': placeModel.pname,
-        'pstart': placeModel.pstart,
-        'pend': placeModel.pend,
+        'pstart': jsonDateOrNull(placeModel.pstart),
+        'pend': jsonDateOrNull(placeModel.pend),
         'paddress': placeModel.paddress,
         'pcomplete': placeModel.pcomplete,
         'prevenue': placeModel.prevenue,
         'pcontracttotal': placeModel.pcontractTotal,
-        'pcontractdate': dkey,
+        'pcontractdate': jsonDateOrNull(dkey),
       },
     );
   }
@@ -518,7 +532,10 @@ class PlaceRepositoryImpl implements PlaceRepository {
   ) {
     return _sa.placePatch(
       pid,
-      <String, dynamic>{'pcomplete': pcomplete, 'pend': endDate},
+      <String, dynamic>{
+        'pcomplete': pcomplete,
+        'pend': jsonDateOrNull(endDate),
+      },
     );
   }
 
@@ -606,7 +623,7 @@ class PlaceRepositoryImpl implements PlaceRepository {
     for (final w in wcs) {
       if (w.wpid != pid) continue;
       final h = hMap[w.whid];
-      if (h == null || h.hdelete != 0) continue;
+      if (h == null || h.hdelete) continue;
       final wk = w.wdate.length >= 10 ? w.wdate.substring(0, 10) : w.wdate;
       final pwd =
           pwdByKey['${w.whid}|${w.wpid}|${normalizeToIsoDateString(wk)}'];
@@ -641,7 +658,7 @@ class PlaceRepositoryImpl implements PlaceRepository {
           price: m.mprice,
           category: m.mcategory,
           id: m.mid,
-          wcomplete: -1,
+          wcomplete: null,
         ),
       );
     }
@@ -673,7 +690,7 @@ class PlaceRepositoryImpl implements PlaceRepository {
     var workerCount = 0;
     for (final w in wcs) {
       final h = hMap[w.whid];
-      if (h == null || h.hdelete != 0) continue;
+      if (h == null || h.hdelete) continue;
       totalW += w.wprice;
       workerCount += 1;
     }
@@ -740,7 +757,7 @@ class PlaceRepositoryImpl implements PlaceRepository {
     final rows = <Map<String, dynamic>>[];
     for (final w in wcs) {
       final h = hMap[w.whid];
-      if (h == null || h.hdelete != 0) continue;
+      if (h == null || h.hdelete) continue;
       final dk = w.wdate.length >= 10 ? w.wdate.substring(0, 10) : w.wdate;
       rows.add(<String, dynamic>{
         '날짜': dk,

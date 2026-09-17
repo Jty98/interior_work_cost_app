@@ -7,6 +7,7 @@ import 'package:w0001/data/model/worker_profile_model.dart';
 import 'package:w0001/domain/repository/auth_abst.dart';
 import 'package:w0001/util/auth_debug_log.dart';
 import 'package:w0001/util/auth_forced_sign_out.dart';
+import 'package:w0001/util/fcm/fcm_device_token.dart';
 
 class AuthRepositoryImpl implements AuthRepository {
   AuthRepositoryImpl(this._api);
@@ -61,11 +62,12 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<void> logout({bool allDevices = false}) async {
     final rt = await AuthTokenStorage.I.readRefresh();
+    final fcm = await currentFcmDeviceToken();
     try {
       if (allDevices) {
         await _api.logoutAll();
       } else {
-        await _api.logout(refreshToken: rt);
+        await _api.logout(refreshToken: rt, fcmToken: fcm);
       }
     } finally {
       await AuthTokenStorage.I.clear();

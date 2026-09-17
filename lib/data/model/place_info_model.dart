@@ -1,3 +1,5 @@
+import 'package:w0001/data/model/remote/super_admin_json.dart';
+
 class PlaceInfoModel {
   final int? pid;
   final String pname;
@@ -79,8 +81,8 @@ class PlaceInfoModel {
         pcomplete = res['pcomplete'] ?? 0,
         pfirstrevenue = res['prevenue'] ?? 0,
         pcontractTotal = res['pcontractTotal'] ?? 0,
-        pstart = res['pstart'] ?? '',
-        pend = res['pend'] ?? '',
+        pstart = saDateYmdOrEmpty(res['pstart']),
+        pend = saDateYmdOrEmpty(res['pend']),
         paddress = res['paddress'] ?? '',
         workerCount = res['workerCount'] ?? 0,
         totalAdditionalRevenue = res['totalAdditionalRevenue'] ?? 0,
@@ -110,14 +112,22 @@ class PlaceInfoModel {
         wTotal = res['wTotal'] ?? 0,
         wIncomplete = res['wIncomplete'] ?? 0;
 
+  /// 영구삭제 선차단용 휴리스틱.
+  ///
+  /// 서버 차단 기준 전체를 로컬에서 100% 재현할 수 없으므로,
+  /// 앱이 이미 알고 있는 연관 데이터(인력 투입/인건비/자재비/추가수익)가 하나라도 있으면
+  /// 영구삭제 시도를 비활성화한다.
+  bool get hasLikelyPermanentDeleteDependencies =>
+      workerCount > 0 || wTotal > 0 || mTotal > 0 || totalAdditionalRevenue > 0;
+
   /// 서버 `/dashboard/places-info` 등 camelCase JSON ([fromMap]과 동일 키).
   factory PlaceInfoModel.fromJson(Map<String, dynamic> res) {
     return PlaceInfoModel(
       pid: (res['pid'] as num?)?.toInt(),
       pname: res['pname'] as String? ?? '',
       pcomplete: (res['pcomplete'] as num?)?.toInt() ?? 0,
-      pstart: res['pstart'] as String? ?? '',
-      pend: res['pend'] as String? ?? '',
+      pstart: saDateYmdOrEmpty(res['pstart']),
+      pend: saDateYmdOrEmpty(res['pend']),
       paddress: res['paddress'] as String? ?? '',
       pfirstrevenue: (res['prevenue'] as num?)?.toInt() ?? 0,
       pcontractTotal: (res['pcontractTotal'] as num?)?.toInt() ?? 0,

@@ -8,9 +8,9 @@ import 'package:w0001/ui/widget/delete_dialog.dart';
 import 'package:w0001/domain/data_change_event.dart';
 import 'package:w0001/util/fetch_data.dart';
 import 'package:w0001/util/human_contact_display.dart';
-import 'package:w0001/util/funtions.dart';
 import 'package:w0001/theme/app_elevation.dart';
-import 'package:w0001/util/worker_skills_display.dart';
+import 'package:w0001/ui/widget/human_member_type_badge.dart';
+import 'package:w0001/ui/widget/human_quick_facts.dart';
 import 'package:w0001/util/responsive_layout.dart';
 
 class _HumanCardInfoRow extends StatelessWidget {
@@ -67,40 +67,6 @@ class _HumanCardInfoRow extends StatelessWidget {
   }
 }
 
-class _HumanTypeBadge extends StatelessWidget {
-  const _HumanTypeBadge({required this.isMember});
-
-  final bool isMember;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final bg = isMember
-        ? cs.primaryContainer.withValues(alpha: 0.65)
-        : cs.tertiaryContainer.withValues(alpha: 0.7);
-    final fg = isMember ? cs.onPrimaryContainer : cs.onTertiaryContainer;
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: context.rsi(8),
-        vertical: context.rsi(4),
-      ),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        isMember ? '회원' : '비회원',
-        style: tt.labelSmall?.copyWith(
-          fontWeight: FontWeight.w800,
-          color: fg,
-          height: 1.0,
-        ),
-      ),
-    );
-  }
-}
-
 class HumanListCard extends ConsumerWidget {
   const HumanListCard({
     super.key,
@@ -123,8 +89,6 @@ class HumanListCard extends ConsumerWidget {
     final tt = Theme.of(context).textTheme;
     final human = state.filteredWorkerList[index];
     final isStarred = human.hstar != 0;
-    final siteRole = resolveHumanSiteRank(human) ?? '';
-    final primarySkill = humanListPrimarySpecialtyLabel(human);
     final verifiedPhone = humanVerifiedPhone(human);
     final manualPhone = humanManualPhone(human);
     final canDeleteFromHumanList = humanIsNonMember(human);
@@ -173,7 +137,7 @@ class HumanListCard extends ConsumerWidget {
                             ),
                           ),
                           SizedBox(width: context.rsi(6)),
-                          _HumanTypeBadge(isMember: isMember),
+                          HumanMemberTypeBadge(isMember: isMember),
                           SizedBox(width: context.rsi(2)),
                           IconButton(
                             visualDensity: VisualDensity.compact,
@@ -196,28 +160,7 @@ class HumanListCard extends ConsumerWidget {
                           ),
                         ],
                       ),
-                      _HumanCardInfoRow(
-                        label: '일당',
-                        value: getPrice(price: human.hdailyWage),
-                      ),
-                      _HumanCardInfoRow(
-                        label: '현장역할',
-                        value: siteRole.isNotEmpty ? siteRole : '-',
-                      ),
-                      _HumanCardInfoRow(
-                        label: '주특기',
-                        value: primarySkill != null && primarySkill.isNotEmpty
-                            ? primarySkill
-                            : '-',
-                        valueColor:
-                            primarySkill != null && primarySkill.isNotEmpty
-                                ? cs.primary
-                                : cs.onSurfaceVariant.withValues(alpha: 0.8),
-                        valueWeight:
-                            primarySkill != null && primarySkill.isNotEmpty
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                      ),
+                      HumanQuickFacts(human: human),
                       _HumanCardInfoRow(
                         label: '주민번호',
                         value: human.hnumber.trim().isNotEmpty

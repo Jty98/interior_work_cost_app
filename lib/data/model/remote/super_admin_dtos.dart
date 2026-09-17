@@ -74,13 +74,13 @@ class PlaceRead {
     return PlaceRead(
       pid: saInt(m['pid']) ?? 0,
       pname: saString(m['pname']) ?? '',
-      pstart: saString(m['pstart']) ?? '',
-      pend: saString(m['pend']) ?? '',
+      pstart: saDateYmdOrEmpty(m['pstart']),
+      pend: saDateYmdOrEmpty(m['pend']),
       paddress: saString(m['paddress']) ?? '',
       pcomplete: saInt(m['pcomplete']) ?? 0,
       prevenue: saInt(m['prevenue']) ?? 0,
       pcontracttotal: saInt(m['pcontracttotal'] ?? m['pcontractTotal']) ?? 0,
-      pcontractdate: saString(m['pcontractdate'] ?? m['pcontractDate']) ?? '',
+      pcontractdate: saDateYmdOrEmpty(m['pcontractdate'] ?? m['pcontractDate']),
       siteGuideSummary: summary,
     );
   }
@@ -121,7 +121,7 @@ class HumanRead {
   final int hdailywage;
   final String hdefaultrole;
   final int hstar;
-  final int hdelete;
+  final bool hdelete;
 
   /// 작업자 프로필과 동기화된 대표 주특기 (`GET /humans` 등).
   final String? primarySpecialty;
@@ -155,19 +155,17 @@ class HumanRead {
 
   factory HumanRead.fromJson(Map<String, dynamic> m) {
     final primarySpecialty = parseWorkerPrimarySpecialtyFromMap(m);
-    final hnumberRaw =
-        m['hnumber'] ?? m['hnumber_masked'] ?? m['hnumberMasked'];
     final linkedAccount = parseLinkedUserAccountFromMap(m);
     return HumanRead(
       hid: saInt(m['hid']) ?? 0,
       uid: saString(m['uid'] ?? m['user_uid']) ?? '',
       hname: saString(m['hname']) ?? '',
-      hnumber: saString(hnumberRaw) ?? '',
+      hnumber: humanNumberFromApiMap(m),
       hmemo: saString(m['hmemo']),
       hdailywage: saInt(m['hdailywage'] ?? m['hdailyWage']) ?? 0,
       hdefaultrole: saString(m['hdefaultrole'] ?? m['hdefaultRole']) ?? '',
       hstar: saInt(m['hstar']) ?? 0,
-      hdelete: saInt(m['hdelete']) ?? 0,
+      hdelete: saBool(m['hdelete']) ?? false,
       primarySpecialty: primarySpecialty,
       specialties: const [],
       career: CareerInputUtils.parseWireField(
@@ -208,7 +206,7 @@ class PlaceWorkDayRead {
   final int hid;
   final String workdate;
   final int dailywage;
-  final int paid;
+  final bool paid;
   final String workrole;
 
   /// 서버가 합성해 내려주는 병합본(레거시 서버는 여기만 존재).
@@ -251,9 +249,9 @@ class PlaceWorkDayRead {
       pwdid: saInt(m['pwdid']) ?? 0,
       pid: saInt(m['pid']) ?? 0,
       hid: saInt(m['hid']) ?? 0,
-      workdate: saString(m['workdate']) ?? '',
+      workdate: saDateYmdOrEmpty(m['workdate']),
       dailywage: saInt(m['dailywage']) ?? 0,
-      paid: saInt(m['paid']) ?? 0,
+      paid: saBool(m['paid']) ?? false,
       workrole: saString(m['workrole']) ??
           saString(m['wrole']) ??
           saString(m['work_role']) ??
@@ -261,9 +259,7 @@ class PlaceWorkDayRead {
       instructionBlocks: merged,
       siteInstructionBlocks: site,
       processInstructionBlocks: process,
-      individualInstructionBlocks: hasExplicitIndividual
-          ? individual
-          : (site.isEmpty && process.isEmpty ? merged : individual),
+      individualInstructionBlocks: hasExplicitIndividual ? individual : merged,
     );
   }
 }
@@ -289,7 +285,7 @@ class WorkCostRead {
   final String wdate;
   final int wprice;
   final int wpid;
-  final int wcomplete;
+  final bool wcomplete;
   final String wrole;
   final String? wcompletedAt;
 
@@ -297,10 +293,10 @@ class WorkCostRead {
     return WorkCostRead(
       wid: saInt(m['wid']) ?? 0,
       whid: saInt(m['whid']) ?? 0,
-      wdate: saString(m['wdate']) ?? '',
+      wdate: saDateYmdOrEmpty(m['wdate']),
       wprice: saInt(m['wprice']) ?? 0,
       wpid: saInt(m['wpid']) ?? 0,
-      wcomplete: saInt(m['wcomplete']) ?? 0,
+      wcomplete: saBool(m['wcomplete']) ?? false,
       wrole: saString(m['wrole']) ?? '',
       wcompletedAt: saString(m['wcompleted_at']),
     );
@@ -333,7 +329,7 @@ class MaterialCostRead {
       mid: saInt(m['mid']) ?? 0,
       mpid: saInt(m['mpid']) ?? 0,
       mname: saString(m['mname']) ?? '',
-      mdate: saString(m['mdate']) ?? '',
+      mdate: saDateYmdOrEmpty(m['mdate']),
       mprice: saInt(m['mprice']) ?? 0,
       mcategory: saString(m['mcategory']) ?? '',
     );
@@ -368,7 +364,7 @@ class PlaceRevenueRead {
       rname: saString(m['rname']) ?? '',
       rorder: saInt(m['rorder']) ?? 0,
       rprice: saInt(m['rprice']) ?? 0,
-      rdate: saString(m['rdate']) ?? '',
+      rdate: saDateYmdOrEmpty(m['rdate']),
     );
   }
 }
@@ -400,7 +396,7 @@ class PlaceCollectionRead {
     return PlaceCollectionRead(
       cid: saInt(m['cid']) ?? 0,
       pid: saInt(m['pid']) ?? 0,
-      cdate: saString(m['cdate']) ?? '',
+      cdate: saDateYmdOrEmpty(m['cdate']),
       ckind: saString(m['ckind']) ?? '',
       camount: saInt(m['camount']) ?? 0,
       cnote: saString(m['cnote']),
@@ -454,6 +450,7 @@ class ScheduleMemoRead {
     this.pwdid,
     this.placePid,
     this.instructionBlocks = const [],
+    this.individualInstructionBlocks = const [],
   });
 
   final int sid;
@@ -482,12 +479,15 @@ class ScheduleMemoRead {
   /// 배정 일정의 작업 내용(리치). 없으면 빈 목록.
   final List<WorkerAnnouncementBlock> instructionBlocks;
 
+  /// 인력별 개별 작업지시. 전체·공정 레이어와 분리해서 바텀시트에 보여준다.
+  final List<WorkerAnnouncementBlock> individualInstructionBlocks;
+
   bool get isAssignment => sourceType == 'assignment';
 
   factory ScheduleMemoRead.fromJson(Map<String, dynamic> m) {
     return ScheduleMemoRead(
       sid: saInt(m['sid']) ?? 0,
-      taskdate: saString(m['taskdate']) ?? '',
+      taskdate: saDateYmdOrEmpty(m['taskdate']),
       tasktime: saString(m['tasktime']) ?? '',
       title: saString(m['title']) ?? '',
       memo: saString(m['memo']) ?? '',
@@ -508,6 +508,9 @@ class ScheduleMemoRead {
         m['instruction_blocks'] ??
             m['work_instruction_blocks'] ??
             m['instructionBlocks'],
+      ),
+      individualInstructionBlocks: parseWorkerAnnouncementBlockList(
+        m['individual_instruction_blocks'] ?? m['individualInstructionBlocks'],
       ),
     );
   }
@@ -540,7 +543,7 @@ class PlacePhotoGroupRead {
     return PlacePhotoGroupRead(
       pgid: saInt(m['pgid']) ?? 0,
       pid: saInt(m['pid']) ?? 0,
-      photodate: saString(m['photodate']) ?? '',
+      photodate: saDateYmdOrEmpty(m['photodate']),
       phototype: saString(m['phototype']) ?? '',
       title: saString(m['title']) ?? '',
       sortorder: saInt(m['sortorder']) ?? 0,
@@ -660,7 +663,7 @@ class PlacePhotoRead {
       uploaderDisplayName: uploaderName,
       memo: memoVal,
       pid: saInt(m['pid']) ?? 0,
-      photodate: saString(m['photodate']) ?? saString(m['photo_date']) ?? '',
+      photodate: saDateYmdOrEmpty(m['photodate'] ?? m['photo_date']),
       phototype: saString(m['phototype']) ?? saString(m['photo_type']) ?? '',
     );
   }

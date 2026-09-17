@@ -1197,6 +1197,9 @@ class PlaceScreen extends ConsumerWidget {
                 await showPlaceDeleteOptionsDialog(
                   context: slidableCtx,
                   placeName: element.pname,
+                  permanentEnabled: !element.hasLikelyPermanentDeleteDependencies,
+                  permanentDisabledReason:
+                      '이 현장은 인력/비용/수익 데이터가 있어 영구 삭제를 시도할 수 없습니다.',
                   onDelete: ({required bool permanent}) async {
                     await viewModel.deletePlace(pid, permanent: permanent);
                     FetchData.onDataChanged(DataChangeEvent.placeSaved);
