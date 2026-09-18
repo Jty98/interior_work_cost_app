@@ -11,9 +11,11 @@ final class AuthTokenStorage {
 
   static final AuthTokenStorage I = AuthTokenStorage._();
 
+  // v11에서 EncryptedSharedPreferences 백엔드가 제거됐다.
+  // 기본 AndroidOptions는 Keystore + AES-GCM이며, v10에서 이미 이관된 데이터를 읽는다.
   final FlutterSecureStorage _storage = const FlutterSecureStorage(
     aOptions: AndroidOptions(
-      encryptedSharedPreferences: true,
+      migrateOnAlgorithmChange: true,
     ),
   );
 

@@ -811,13 +811,13 @@ class _PlaceCostScreenState extends ConsumerState<PlaceCostScreen> {
                   SizedBox(height: context.rsi(8)),
                   SizedBox(
                     height: 60,
-                    child: DropdownSearch(
-                      items: categoryList,
-                      onChanged: (value) =>
+                    child: DropdownSearch<String>(
+                      items: (filter, loadProps) => categoryList,
+                      onSelected: (value) =>
                           vm.dropDownCategoryChangeAction(value!),
                       selectedItem: element.category,
-                      dropdownDecoratorProps: DropDownDecoratorProps(
-                        dropdownSearchDecoration: InputDecoration(
+                      decoratorProps: DropDownDecoratorProps(
+                        decoration: InputDecoration(
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10)),
                         ),

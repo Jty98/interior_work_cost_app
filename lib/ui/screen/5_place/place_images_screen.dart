@@ -977,15 +977,14 @@ class _PlaceImagesScreenState extends ConsumerState<PlaceImagesScreen> {
     if (_isPickingImages) return;
     setState(() => _isPickingImages = true);
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final files = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['pdf'],
-        allowMultiple: true,
       );
-      if (!mounted || result == null || result.files.isEmpty) return;
+      if (!mounted || files.isEmpty) return;
       final now = DateTime.now().millisecondsSinceEpoch;
-      for (var i = 0; i < result.files.length; i++) {
-        final path = result.files[i].path;
+      for (var i = 0; i < files.length; i++) {
+        final path = files[i].path;
         if (path == null || path.trim().isEmpty) continue;
         final baseName = _extractBaseName(path);
         setState(() {
@@ -1014,25 +1013,23 @@ class _PlaceImagesScreenState extends ConsumerState<PlaceImagesScreen> {
     if (_isPickingImages) return;
     setState(() => _isPickingImages = true);
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final files = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['xlsx', 'xls'],
-        allowMultiple: true,
-        withData: true,
       );
-      if (!mounted || result == null || result.files.isEmpty) return;
+      if (!mounted || files.isEmpty) return;
       final now = DateTime.now().millisecondsSinceEpoch;
       final tmp = await getTemporaryDirectory();
-      for (var i = 0; i < result.files.length; i++) {
-        final file = result.files[i];
+      for (var i = 0; i < files.length; i++) {
+        final file = files[i];
         String? path = file.path?.trim();
         if (path != null && path.isNotEmpty) {
           final f = File(path);
           if (!await f.exists()) path = null;
         }
         if (path == null || path.isEmpty) {
-          final bytes = file.bytes;
-          if (bytes == null || bytes.isEmpty) continue;
+          final bytes = await file.readAsBytes();
+          if (bytes.isEmpty) continue;
           final rawName = file.name.trim();
           final lower = rawName.toLowerCase();
           final ext = lower.endsWith('.xlsx')

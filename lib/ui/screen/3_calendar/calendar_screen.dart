@@ -453,13 +453,13 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                             SizedBox(
                               height: 60,
                               child: DropdownSearch<String>(
-                                items: categoryList,
-                                onChanged: (value) =>
+                                items: (filter, loadProps) => categoryList,
+                                onSelected: (value) =>
                                     dialogVm.categoryChangeAction(value!),
                                 selectedItem:
                                     dialogState.dropDownSelectedCategory,
-                                dropdownDecoratorProps: DropDownDecoratorProps(
-                                  dropdownSearchDecoration: InputDecoration(
+                                decoratorProps: DropDownDecoratorProps(
+                                  decoration: InputDecoration(
                                     border: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(10),
                                     ),

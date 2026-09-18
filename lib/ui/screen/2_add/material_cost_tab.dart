@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:w0001/presentation/viewmodel/add_cost_view_model.dart';
 import 'package:w0001/presentation/viewmodel/material_name_history_providers.dart';
-import 'package:w0001/theme/app_colors.dart';
 import 'package:w0001/theme/app_theme_colors.dart';
 import 'package:w0001/ui/screen/2_add/add_screen.dart';
 import 'package:w0001/util/fetch_data.dart';
@@ -176,15 +175,15 @@ class _MaterialCostTabState extends ConsumerState<MaterialCostTab> {
     return SizedBox(
       height: context.rs(42),
       child: DropdownSearch<String>(
-        items: categoryList,
-        onChanged: (value) {
+        items: (filter, loadProps) => categoryList,
+        onSelected: (value) {
           if (value == null) return;
           vm.categoryChangeAction(value);
           setState(() => _selectedPreset = _directInputLabel);
         },
         selectedItem: state.selectedCategory,
-        dropdownDecoratorProps: DropDownDecoratorProps(
-          dropdownSearchDecoration: InputDecoration(
+        decoratorProps: DropDownDecoratorProps(
+          decoration: InputDecoration(
             labelText: '카테고리',
             labelStyle: tt.labelSmall,
             floatingLabelStyle: tt.labelSmall,

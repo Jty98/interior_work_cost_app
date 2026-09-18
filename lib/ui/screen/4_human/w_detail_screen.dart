@@ -91,14 +91,14 @@ class WorkCostDetailScreen extends ConsumerWidget {
     return Padding(
       padding: EdgeInsets.all(context.rsi(8)),
       child: DropdownSearch<PlaceDropDownModel>(
-        asyncItems: (text) =>
+        items: (filter, loadProps) =>
             ref.read(workCostUseCaseProvider).getPlacesForWorkCost(hid),
         itemAsString: (item) => item.pname,
         selectedItem: PlaceDropDownModel(pname: '전체 현장', pid: 0),
-        dropdownDecoratorProps: const DropDownDecoratorProps(
-          dropdownSearchDecoration: InputDecoration(hintText: '현장을 선택해주세요.'),
+        decoratorProps: const DropDownDecoratorProps(
+          decoration: InputDecoration(hintText: '현장을 선택해주세요.'),
         ),
-        onChanged: (value) {
+        onSelected: (value) {
           if (value == null) return;
           Future(() => vm.fetchWorkCostByHid(value.pid));
         },
