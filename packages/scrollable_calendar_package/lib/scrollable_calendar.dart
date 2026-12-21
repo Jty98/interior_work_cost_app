@@ -777,6 +777,9 @@ class ScrollableCalendarState extends State<ScrollableCalendar> {
               : Axis.vertical;
 
       return PageView.builder(
+        // 모드마다 key를 달리해 스크롤 위치를 새로 만든다. 같은 PageView를
+        // 재사용하면 이전 모드의 스크롤 거리를 이어받아 엉뚱한 달을 보고한다.
+        key: const ValueKey<CalendarViewMode>(CalendarViewMode.month),
         controller: _pageController,
         scrollDirection: scrollDirection,
         padEnds: true,
@@ -830,6 +833,8 @@ class ScrollableCalendarState extends State<ScrollableCalendar> {
     final starts = viewMode == CalendarViewMode.twoWeeks ? _twoWeekStarts : _oneWeekStarts;
 
     return PageView.builder(
+      // 1주·2주가 컨트롤러를 함께 쓰므로 모드별 key로 스크롤 위치를 분리한다.
+      key: ValueKey<CalendarViewMode>(viewMode),
       controller: _weekPageController,
       scrollDirection: scrollDirection,
       padEnds: true,
