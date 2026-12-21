@@ -384,10 +384,9 @@ class _ScrollableCalendarWidgetState extends State<ScrollableCalendarWidget> {
         w,
         weekRows: rows,
       );
-      final screenCap = MediaQuery.sizeOf(context).height * 0.405;
-      // 내용이 잘리지 않게 하되, 과한 여유는 화면 비율로 상한.
-      if (est <= screenCap) return est;
-      return math.max(screenCap, est * 0.98);
+      // 추정 높이보다 줄이면 6주짜리 달의 마지막 줄이 넘친다(overflow).
+      // 그래서 화면 비율 상한을 두지 않고 추정 높이를 그대로 쓴다.
+      return est;
     }
     final oneW =
         estimateScrollableCalendarWeekStripeHeight(w, CalendarViewMode.oneWeek);
